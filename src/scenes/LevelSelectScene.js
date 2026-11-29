@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GameState } from '../systems/GameState.js';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class LevelSelectScene extends Phaser.Scene {
 
@@ -10,6 +11,12 @@ export class LevelSelectScene extends Phaser.Scene {
     create() {
 
         this.isTransitioning = false;
+
+        // Música de selección de niveles.
+        AudioManager.playMusic(
+            this,
+            'level_select_theme'
+        );
 
         this.createBackground();
         this.createTitle();
@@ -606,6 +613,12 @@ export class LevelSelectScene extends Phaser.Scene {
                     return;
                 }
 
+                // Sonido de selección.
+                AudioManager.playSFX(
+                    this,
+                    'ui_hover'
+                );
+
                 drawCard(true);
 
                 name.setColor('#ffd166');
@@ -676,6 +689,30 @@ export class LevelSelectScene extends Phaser.Scene {
 
                 this.changeScene(
                     level.scene
+                );
+            });
+
+        } else {
+
+            // Área interactiva del expediente bloqueado.
+            container.setSize(
+                width,
+                height
+            );
+
+            container.setInteractive();
+
+            // Sonido al intentar acceder a un nivel
+            // que todavía no está desbloqueado.
+            container.on('pointerdown', () => {
+
+                if (this.isTransitioning) {
+                    return;
+                }
+
+                AudioManager.playSFX(
+                    this,
+                    'ui_denied'
                 );
             });
         }
@@ -1197,26 +1234,32 @@ export class LevelSelectScene extends Phaser.Scene {
         // Cursor sobre el botón.
         container.on('pointerover', () => {
 
-            if (this.isTransitioning) {
-                return;
-            }
+        if (this.isTransitioning) {
+            return;
+        }
 
-            drawButton(true);
+        // Sonido al pasar sobre el botón.
+        AudioManager.playSFX(
+            this,
+            'ui_hover'
+        );
 
-            text.setColor('#ffd166');
+        drawButton(true);
 
-            this.tweens.killTweensOf(
-                container
-            );
+        text.setColor('#ffd166');
 
-            this.tweens.add({
-                targets: container,
-                scaleX: 1.035,
-                scaleY: 1.035,
-                duration: 120,
-                ease: 'Sine.easeOut'
-            });
+        this.tweens.killTweensOf(
+            container
+        );
+
+        this.tweens.add({
+            targets: container,
+            scaleX: 1.035,
+            scaleY: 1.035,
+            duration: 120,
+            ease: 'Sine.easeOut'
         });
+    });
 
         // Cursor fuera del botón.
         container.on('pointerout', () => {
@@ -1263,7 +1306,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // TRANSICIONES ENTRE ESCENAS
     // =====================================
 
-    changeScene(sceneKey) {
+   changeScene(sceneKey) {
 
         if (this.isTransitioning) {
             return;
@@ -1271,10 +1314,19 @@ export class LevelSelectScene extends Phaser.Scene {
 
         this.isTransitioning = true;
 
+        // Sonido de confirmación.
+        AudioManager.playSFX(
+            this,
+            'ui_click'
+        );
+
         this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events
                 .FADE_OUT_COMPLETE,
             () => {
+
+                // Detener la música de selección.
+                AudioManager.stopMusic();
 
                 this.scene.start(
                     sceneKey

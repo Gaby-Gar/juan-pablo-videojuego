@@ -1,5 +1,6 @@
 
 import Phaser from 'phaser';
+import { AudioManager } from '../systems/AudioManager.js';
 
 // =====================================
 // TEXTO DE LA CARTA FINAL
@@ -24,6 +25,15 @@ export class EndingScene extends Phaser.Scene {
     create() {
 
         this.chestOpened = false;
+
+        // Música de victoria seguida del tema final.
+        AudioManager.playMusic(this, 'ending_victory', {
+            loop: false,
+
+            onComplete: () => {
+                AudioManager.playMusic(this, 'ending_theme');
+            }
+        });
 
         this.cameras.main.setBackgroundColor('#252438');
 
@@ -503,6 +513,8 @@ export class EndingScene extends Phaser.Scene {
 
             if (!this.chestOpened) {
 
+                AudioManager.playSFX(this, 'ui_hover');
+
                 this.chest.setTint(0xffedbb);
 
             }
@@ -693,6 +705,8 @@ export class EndingScene extends Phaser.Scene {
 
         this.chestOpened = true;
 
+        AudioManager.playSFX(this, 'chest_open');
+
         // Evitar que pueda abrirse dos veces.
         this.chestButton.disableInteractive();
 
@@ -790,6 +804,8 @@ export class EndingScene extends Phaser.Scene {
     // =====================================
 
     createOpeningEffect() {
+
+        AudioManager.playSFX(this, 'magic_reveal');
 
         const colors = [
             0xffd700,
@@ -905,6 +921,8 @@ export class EndingScene extends Phaser.Scene {
     // =====================================
 
     showLetter() {
+
+        AudioManager.playSFX(this, 'letter_reveal');
 
         // Oscurecer gradualmente el jardín.
         const overlay = this.add.rectangle(
@@ -1084,6 +1102,8 @@ export class EndingScene extends Phaser.Scene {
             42,
             'VOLVER AL MENÚ',
             () => {
+
+                AudioManager.stopMusic();
 
                 this.scene.start('MenuScene');
 
@@ -1296,6 +1316,8 @@ export class EndingScene extends Phaser.Scene {
         // Efecto al pasar el cursor.
         button.on('pointerover', () => {
 
+            AudioManager.playSFX(this, 'ui_hover');
+
             background.setFillStyle(
                 0x625176
             );
@@ -1343,6 +1365,8 @@ export class EndingScene extends Phaser.Scene {
 
         // Mantener la acción original mediante clic.
         button.on('pointerdown', () => {
+
+            AudioManager.playSFX(this, 'ui_click');
 
             button.setScale(0.97);
 

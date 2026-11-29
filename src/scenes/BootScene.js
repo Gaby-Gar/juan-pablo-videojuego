@@ -194,6 +194,65 @@ export class BootScene extends Phaser.Scene {
             `${import.meta.env.BASE_URL}assets/ui/ending_letter.png`
         );
 
+        // =====================================
+        // RECURSOS DE AUDIO
+        // =====================================
+
+        const musicPath = `${basePath}audio/music/`;
+        const sfxPath = `${basePath}audio/sfx/`;
+
+        // =====================================
+        // MÚSICA DE FONDO
+        // =====================================
+
+        const musicTracks = [
+            'menu_theme',
+            'intro_theme',
+            'level_select_theme',
+            'forest_theme',
+            'mountain_theme',
+            'castle_theme',
+            'ending_victory',
+            'ending_theme'
+        ];
+
+        musicTracks.forEach(key => {
+            this.load.audio(
+                key,
+                `${musicPath}${key}.ogg`
+            );
+        });
+
+        // =====================================
+        // EFECTOS DE SONIDO
+        // =====================================
+
+        const soundEffects = [
+            'checkpoint',
+            'chest_open',
+            'coin',
+            'dialogue_next',
+            'double_jump',
+            'game_over',
+            'hurt',
+            'jump',
+            'letter_reveal',
+            'level_complete',
+            'magic_reveal',
+            'platform_break',
+            'sign_interact',
+            'ui_click',
+            'ui_denied',
+            'ui_hover'
+        ];
+
+        soundEffects.forEach(key => {
+            this.load.audio(
+                key,
+                `${sfxPath}${key}.ogg`
+            );
+        });
+
     }
 
     // =====================================

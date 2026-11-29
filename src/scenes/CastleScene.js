@@ -5,6 +5,7 @@ import { Slime } from '../entities/Slime.js';
 import { CoinManager } from '../systems/CoinManager.js';
 import { GameState } from '../systems/GameState.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class CastleScene extends Phaser.Scene {
     constructor() {
@@ -20,6 +21,7 @@ export class CastleScene extends Phaser.Scene {
         this.worldHeight = 800;
 
         GameState.startLevel(3);
+        AudioManager.playMusic(this, 'castle_theme');
 
         this.isInvulnerable = false;
         this.isRestarting = false;
@@ -85,6 +87,9 @@ export class CastleScene extends Phaser.Scene {
             // Conservar las monedas obtenidas
             // antes de abandonar voluntariamente.
             GameState.saveCurrentProgress();
+
+            AudioManager.playSFX(this, 'ui_click');
+            AudioManager.stopMusic();
 
             this.scene.start('LevelSelectScene');
         });
@@ -1347,6 +1352,8 @@ export class CastleScene extends Phaser.Scene {
             ) {
                 this.checkpointX = point.x;
 
+                AudioManager.playSFX(this, 'checkpoint');
+
                 this.showMessage(
                     '¡Punto de control alcanzado!',
                     1300
@@ -1396,6 +1403,7 @@ export class CastleScene extends Phaser.Scene {
             }
 
             this.player.playDeath();
+            AudioManager.playSFX(this, 'game_over');
 
             this.showMessage(
                 'CASO ARCHIVADO\n' +
@@ -1413,6 +1421,7 @@ export class CastleScene extends Phaser.Scene {
 
         // Mostrar postura de daño.
         this.player.playHurt();
+        AudioManager.playSFX(this, 'hurt');
 
         if (cause === 'slime' && enemy) {
             const direction =
@@ -1460,6 +1469,9 @@ export class CastleScene extends Phaser.Scene {
         }
 
         if (!GameState.canOpenChest()) {
+
+            AudioManager.playSFX(this, 'ui_denied');
+
             const missing =
                 30 - GameState.totalCoins;
 
@@ -1499,6 +1511,8 @@ export class CastleScene extends Phaser.Scene {
         // Destellos dorados.
         this.createChestEffect();
 
+        AudioManager.playSFX(this, 'magic_reveal');
+
         // Hacer brillar el cofre.
         this.chest.setTintFill(0xffe4a8);
 
@@ -1522,6 +1536,7 @@ export class CastleScene extends Phaser.Scene {
         );
 
         this.time.delayedCall(2000, () => {
+            AudioManager.stopMusic();
             this.scene.start('EndingScene');
         });
     }
@@ -1656,6 +1671,8 @@ export class CastleScene extends Phaser.Scene {
                         sign.x
                     ) < 90
                 ) {
+                    AudioManager.playSFX(this, 'sign_interact');
+
                     this.showMessage(
                         sign.text
                     );

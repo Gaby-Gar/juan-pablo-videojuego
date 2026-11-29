@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
 import { GameState } from '../systems/GameState.js';
+import { AudioManager } from '../systems/AudioManager.js';
+
+// Control de la pantalla de bienvenida.
+let menuActivated = false;
 
 export class MenuScene extends Phaser.Scene {
 
@@ -13,10 +17,109 @@ export class MenuScene extends Phaser.Scene {
 
         this.createBackground();
         this.createTitle();
-        this.createButtons();
+
+        // Comprobar si el jugador ya activó el menú.
+        if (menuActivated) {
+
+            // Mostrar el menú directamente.
+            AudioManager.playMusic(this, 'menu_theme');
+
+            this.createButtons();
+
+        } else {
+
+            // Mostrar la pantalla de bienvenida.
+            this.createStartPrompt();
+        }
 
         // Aparición suave del menú principal.
         this.cameras.main.fadeIn(600, 0, 0, 0);
+    }
+
+    // =====================================
+    // PANTALLA DE BIENVENIDA
+    // =====================================
+
+    createStartPrompt() {
+
+        // Leyenda discreta de bienvenida.
+        const prompt = this.add.text(
+            270,
+            380,
+            'Clic para empezar',
+            {
+                fontFamily: 'Pixelify Sans, monospace',
+                fontSize: '18px',
+                color: '#f5e6c8',
+                align: 'center',
+
+                shadow: {
+                    offsetX: 1,
+                    offsetY: 2,
+                    color: '#10151d',
+                    fill: true
+                }
+            }
+        )
+        .setOrigin(0.5)
+        .setDepth(10)
+        .setAlpha(0.75);
+
+        // Parpadeo suave de la leyenda.
+        this.tweens.add({
+            targets: prompt,
+            alpha: 0.30,
+            duration: 1000,
+            ease: 'Sine.easeInOut',
+            yoyo: true,
+            repeat: -1
+        });
+
+        // Área interactiva invisible de toda la pantalla.
+        const clickArea = this.add.zone(
+            480,
+            270,
+            960,
+            540
+        );
+
+        clickArea.setDepth(20);
+        clickArea.setInteractive();
+
+        // Activar el menú al hacer clic.
+        clickArea.once('pointerdown', () => {
+
+            menuActivated = true;
+
+            // Iniciar la música.
+            AudioManager.playMusic(
+                this,
+                'menu_theme'
+            );
+
+            // Eliminar el área interactiva.
+            clickArea.disableInteractive();
+            clickArea.destroy();
+
+            // Detener el parpadeo.
+            this.tweens.killTweensOf(prompt);
+
+            // Desvanecer la leyenda.
+            this.tweens.add({
+                targets: prompt,
+                alpha: 0,
+                duration: 300,
+                ease: 'Sine.easeInOut',
+
+                onComplete: () => {
+
+                    prompt.destroy();
+
+                    // Mostrar los botones del menú.
+                    this.createButtons();
+                }
+            });
+        });
     }
 
     // =====================================
@@ -518,6 +621,9 @@ export class MenuScene extends Phaser.Scene {
                 return;
             }
 
+            // Efecto de sonido al seleccionar un botón.
+            AudioManager.playSFX(this, 'ui_hover');
+
             drawButton(true);
 
             text.setColor('#ffd166');
@@ -566,11 +672,14 @@ export class MenuScene extends Phaser.Scene {
         // PRESIONAR EL BOTÓN
         // =====================================
 
-        container.on('pointerdown', () => {
+       container.on('pointerdown', () => {
 
             if (this.isTransitioning) {
                 return;
             }
+
+            // Efecto de sonido al presionar un botón.
+            AudioManager.playSFX(this, 'ui_click');
 
             drawButton(true, true);
 
@@ -614,6 +723,9 @@ export class MenuScene extends Phaser.Scene {
         this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
             () => {
+
+                // Detener la música del menú.
+                AudioManager.stopMusic();
 
                 this.scene.start(sceneKey);
             }

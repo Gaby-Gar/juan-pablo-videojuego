@@ -1,5 +1,6 @@
 
 import Phaser from 'phaser';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class IntroScene extends Phaser.Scene {
 
@@ -11,6 +12,9 @@ export class IntroScene extends Phaser.Scene {
 
         this.page = 0;
         this.finished = false;
+
+        // Música de fondo del prólogo.
+        AudioManager.playMusic(this, 'intro_theme');
 
         this.cameras.main.setBackgroundColor('#24273b');
 
@@ -607,11 +611,14 @@ export class IntroScene extends Phaser.Scene {
 
         // Efecto al pasar el cursor.
 
-        button.on('pointerover', () => {
+       button.on('pointerover', () => {
 
             if (this.finished) {
                 return;
             }
+
+            // Sonido al pasar sobre el botón.
+            AudioManager.playSFX(this, 'ui_hover');
 
             background.setFillStyle(
                 0x4a5872
@@ -809,8 +816,13 @@ export class IntroScene extends Phaser.Scene {
             this.finishIntro();
 
             return;
-
         }
+
+        // Sonido de avance del diálogo.
+        AudioManager.playSFX(
+            this,
+            'dialogue_next'
+        );
 
         this.showPage();
 
@@ -820,13 +832,19 @@ export class IntroScene extends Phaser.Scene {
     // FINALIZAR EL PRÓLOGO
     // =====================================
 
-    finishIntro() {
+   finishIntro() {
 
         if (this.finished) {
             return;
         }
 
         this.finished = true;
+
+        // Sonido de confirmación.
+        AudioManager.playSFX(
+            this,
+            'ui_click'
+        );
 
         // Desactivar los botones para evitar
         // múltiples transiciones.
@@ -843,6 +861,9 @@ export class IntroScene extends Phaser.Scene {
             Phaser.Cameras.Scene2D.Events
                 .FADE_OUT_COMPLETE,
             () => {
+
+                // Detener la música del prólogo.
+                AudioManager.stopMusic();
 
                 this.scene.start(
                     'ForestScene'

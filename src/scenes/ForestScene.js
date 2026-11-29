@@ -5,6 +5,7 @@ import { Slime } from '../entities/Slime.js';
 import { CoinManager } from '../systems/CoinManager.js';
 import { GameState } from '../systems/GameState.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class ForestScene extends Phaser.Scene {
     constructor() {
@@ -16,6 +17,7 @@ export class ForestScene extends Phaser.Scene {
         this.worldHeight = 800;
 
         GameState.startLevel(1);
+        AudioManager.playMusic(this, 'forest_theme');
 
         this.isInvulnerable = false;
         this.isRestarting = false;
@@ -64,6 +66,9 @@ export class ForestScene extends Phaser.Scene {
             // Conservar las monedas obtenidas
             // antes de abandonar voluntariamente.
             GameState.saveCurrentProgress();
+
+            AudioManager.playSFX(this, 'ui_click');
+            AudioManager.stopMusic();
 
             this.scene.start('LevelSelectScene');
         });
@@ -510,6 +515,8 @@ export class ForestScene extends Phaser.Scene {
 
             this.player.playDeath();
 
+            AudioManager.playSFX(this, 'game_over');
+
             this.showMessage(
                 'CASO ARCHIVADO\nReintentando el bosque...',
                 1500,
@@ -526,6 +533,8 @@ export class ForestScene extends Phaser.Scene {
 
         // Daño sin perder todas las vidas.
         this.player.playHurt();
+
+        AudioManager.playSFX(this, 'hurt');
 
         if (enemy) {
             const direction =
@@ -569,6 +578,7 @@ export class ForestScene extends Phaser.Scene {
 
         // Celebración de Juan.
         this.player.playVictory();
+        AudioManager.playSFX(this, 'level_complete');
 
         this.showMessage(
             '¡BOSQUE SUPERADO!\n' +
@@ -583,6 +593,7 @@ export class ForestScene extends Phaser.Scene {
             this.cameras.main.once(
                 Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
                 () => {
+                    AudioManager.stopMusic();
                     this.scene.start('MountainScene');
                 }
             );
@@ -611,8 +622,19 @@ export class ForestScene extends Phaser.Scene {
 
         // Puntos seguros para reaparecer después de una caída.
         if (this.player.x > 1900) {
+
+            if (this.checkpointX < 1900) {
+                AudioManager.playSFX(this, 'checkpoint');
+            }
+
             this.checkpointX = 1900;
+
         } else if (this.player.x > 1050) {
+
+            if (this.checkpointX < 1050) {
+                AudioManager.playSFX(this, 'checkpoint');
+            }
+
             this.checkpointX = 1050;
         }
 
@@ -627,6 +649,9 @@ export class ForestScene extends Phaser.Scene {
         )) {
             for (const sign of this.signs) {
                 if (Math.abs(this.player.x - sign.x) < 90) {
+
+                    AudioManager.playSFX(this, 'sign_interact');
+
                     this.showMessage(sign.text, 4500, '¡ PISTA !');
                     return;
                 }

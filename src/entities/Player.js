@@ -1,5 +1,6 @@
 
 import Phaser from 'phaser';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class Player extends Phaser.Physics.Arcade.Sprite {
     constructor(scene, x, y) {
@@ -91,6 +92,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         if (jumpPressed && grounded) {
             this.setVelocityY(this.jumpForce);
             this.jumpsUsed = 1;
+            AudioManager.playSFX(this.scene, 'jump');
 
         // Segundo salto.
         } else if (
@@ -100,6 +102,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         ) {
             this.setVelocityY(this.jumpForce);
             this.jumpsUsed = 2;
+            AudioManager.playSFX(this.scene, 'double_jump');
         }
 
         // Actualización de la apariencia.

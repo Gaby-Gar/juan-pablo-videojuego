@@ -1,6 +1,7 @@
 
 import Phaser from 'phaser';
 import { GameState } from './GameState.js';
+import { AudioManager } from './AudioManager.js';
 
 export class CoinManager {
     constructor(scene, player) {
@@ -88,6 +89,9 @@ export class CoinManager {
         const id = coin.getData('coinId');
 
         if (GameState.collectCoin(id)) {
+
+            AudioManager.playSFX(this.scene, 'coin');
+
             const visual = coin.getData('visual');
 
             // Desactivar inmediatamente la colisión.

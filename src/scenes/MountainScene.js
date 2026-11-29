@@ -3,6 +3,7 @@ import { Player } from '../entities/Player.js';
 import { CoinManager } from '../systems/CoinManager.js';
 import { GameState } from '../systems/GameState.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { AudioManager } from '../systems/AudioManager.js';
 
 export class MountainScene extends Phaser.Scene {
     constructor() {
@@ -14,6 +15,7 @@ export class MountainScene extends Phaser.Scene {
         this.worldHeight = 1900;
 
         GameState.startLevel(2);
+        AudioManager.playMusic(this, 'mountain_theme');
 
         this.isInvulnerable = false;
         this.isRestarting = false;
@@ -78,6 +80,9 @@ export class MountainScene extends Phaser.Scene {
             // Conservar las monedas obtenidas
             // antes de abandonar voluntariamente.
             GameState.saveCurrentProgress();
+
+            AudioManager.playSFX(this, 'ui_click');
+            AudioManager.stopMusic();
 
             this.scene.start('LevelSelectScene');
         });
@@ -738,6 +743,7 @@ export class MountainScene extends Phaser.Scene {
                 // el cuerpo físico.
                 temp.object.visual.setVisible(false);
                 temp.object.body.enable = false;
+                AudioManager.playSFX(this, 'platform_break');
 
                 // Reaparece después de tres segundos.
                 temp.timer = this.time.delayedCall(
@@ -806,6 +812,8 @@ export class MountainScene extends Phaser.Scene {
                     x: point.x,
                     y: point.spawnY
                 };
+
+                AudioManager.playSFX(this, 'checkpoint');
 
                 this.showMessage(
                     '¡Punto de control alcanzado!',
@@ -905,6 +913,7 @@ export class MountainScene extends Phaser.Scene {
             );
 
             this.player.playDeath();
+            AudioManager.playSFX(this, 'game_over');
 
             this.showMessage(
                 'CASO ARCHIVADO\nReintentando la montaña...',
@@ -931,6 +940,7 @@ export class MountainScene extends Phaser.Scene {
 
         // Mostrar postura de daño.
         this.player.playHurt();
+        AudioManager.playSFX(this, 'hurt');
 
         this.tweens.add({
             targets: this.player,
@@ -961,6 +971,7 @@ export class MountainScene extends Phaser.Scene {
 
         // Celebración de Juan.
         this.player.playVictory();
+        AudioManager.playSFX(this, 'level_complete');
 
         this.showMessage(
             '¡MONTAÑA SUPERADA!\n' +
@@ -976,6 +987,7 @@ export class MountainScene extends Phaser.Scene {
             this.cameras.main.once(
                 Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
                 () => {
+                    AudioManager.stopMusic();
                     this.scene.start('CastleScene');
                 }
             );
@@ -1019,6 +1031,9 @@ export class MountainScene extends Phaser.Scene {
                     Math.abs(this.player.y - sign.y) < 100;
 
                 if (closeX && closeY) {
+
+                    AudioManager.playSFX(this, 'sign_interact');
+
                     this.showMessage(
                         sign.text,
                         3000,
