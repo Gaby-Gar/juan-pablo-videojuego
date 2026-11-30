@@ -48,7 +48,7 @@ export class CastleScene extends Phaser.Scene {
     // CONFIGURACIÓN GENERAL
     // =====================================
 
-    create() {
+    create(data = {}) {
 
         this.worldWidth = 6240;
         this.worldHeight = 800;
@@ -63,7 +63,12 @@ export class CastleScene extends Phaser.Scene {
         this.bossIntroPlaying = false;
         this.bossIntroSeen = false;
 
-        this.checkpointX = 100;
+        // Determinar desde dónde comienza Juan.
+        this.retryBoss = data.retryBoss === true;
+
+        this.checkpointX = this.retryBoss
+            ? 4970
+            : 100;
         this.messageTimer = null;
 
         this.movingPlatforms = [];
@@ -746,11 +751,11 @@ export class CastleScene extends Phaser.Scene {
     // 5. JUGADOR
     // =====================================
 
-    createPlayer() {
+   createPlayer() {
 
         this.player = new Player(
             this,
-            100,
+            this.checkpointX,
             400
         );
 
@@ -1325,6 +1330,9 @@ export class CastleScene extends Phaser.Scene {
 
             this.isRestarting = true;
 
+            // Comprobar si Juan perdió durante el combate.
+            const diedDuringBoss = this.bossActive;
+
             this.bossIntroPlaying = false;
 
             // Detener todos los enemigos.
@@ -1368,7 +1376,11 @@ export class CastleScene extends Phaser.Scene {
 
             this.showMessage(
                 'CASO ARCHIVADO\n' +
-                'Reintentando el castillo...',
+                (
+                    diedDuringBoss
+                        ? 'Reintentando el combate...'
+                        : 'Reintentando el castillo...'
+                ),
                 1500
             );
 
@@ -1387,9 +1399,18 @@ export class CastleScene extends Phaser.Scene {
 
                     this.physics.world.resume();
 
+                    // Si murió contra el jefe, conservar las monedas.
+                    if (diedDuringBoss) {
+                        GameState.saveCurrentProgress();
+                    }
+
+                    // Recuperar las vidas.
                     GameState.restartLevel();
 
-                    this.scene.restart();
+                    // Reiniciar desde la posición correspondiente.
+                    this.scene.restart({
+                        retryBoss: diedDuringBoss
+                    });
                 });
             });
 
@@ -2053,39 +2074,15 @@ export class CastleScene extends Phaser.Scene {
     // FASES DE DIFICULTAD
     // =====================================
 
-    getBossPhase() {
+   getBossPhase() {
 
-        // FASE 1: 10 a 7 puntos de vida.
-        if (this.bossHP >= 7) {
-
-            return {
-                speed: 100,
-                shotSpeed: 230,
-                count: 3,
-                interval: 2000
-            };
-        }
-
-        // FASE 2: 6 a 4 puntos de vida.
-        if (this.bossHP >= 4) {
-
-            return {
-                speed: 150,
-                shotSpeed: 300,
-                count: 5,
-                interval: 1500
-            };
-        }
-
-        // FASE 3: 3 a 1 puntos de vida.
         return {
-            speed: 200,
-            shotSpeed: 380,
-            count: 7,
-            interval: 1000
+            speed: 100,
+            shotSpeed: 230,
+            count: 3,
+            interval: 2000
         };
     }
-
     // =====================================
     // ACTUALIZAR JEFE
     // =====================================
