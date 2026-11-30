@@ -77,6 +77,8 @@ export const GameState = {
         this.lives = 3;
     },
 
+    
+
     // Completar un nivel.
     completeLevel() {
         this.attemptCoins.clear();

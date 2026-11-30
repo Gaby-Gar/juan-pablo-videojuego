@@ -50,7 +50,10 @@ export const AudioManager = {
         sign_interact: 0.70,
         ui_click: 0.80,
         ui_denied: 0.75,
-        ui_hover: 0.45
+        ui_hover: 0.45,
+        boss_defeat: 0.85,
+        boss_hit: 0.75,
+        boss_shoot: 0.40
     },
 
     // =====================================

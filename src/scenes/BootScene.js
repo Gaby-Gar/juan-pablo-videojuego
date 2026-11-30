@@ -88,6 +88,16 @@ export class BootScene extends Phaser.Scene {
             `${tilesPath}mountain_platform.png`
         );
 
+        this.load.image(
+            'mountain-platform-ice',
+            `${tilesPath}mountain-platform-ice.png`
+        );
+
+        this.load.image(
+            'mountain-rock',
+            `${objectsPath}mountain-rock.png`
+        );
+
         // Plataformas temporales agrietadas.
         this.load.image(
             'mountain-platform-fragile',
@@ -246,8 +256,26 @@ export class BootScene extends Phaser.Scene {
             'ui_hover'
         ];
 
+        // Efectos de sonido del jefe final.
+        this.load.audio(
+            'boss_defeat',
+            `${sfxPath}boss_defeat.ogg`
+        );
+
+        this.load.audio(
+            'boss_hit',
+            `${sfxPath}boss_hit.ogg`
+        );
+
+        this.load.audio(
+            'boss_shoot',
+            `${sfxPath}boss_shoot.ogg`
+        );
+
         soundEffects.forEach(key => {
-            this.load.audio(
+            this.
+            
+            load.audio(
                 key,
                 `${sfxPath}${key}.ogg`
             );

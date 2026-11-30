@@ -1,4 +1,3 @@
-
 import Phaser from 'phaser';
 import { Player } from '../entities/Player.js';
 import { Slime } from '../entities/Slime.js';
@@ -8,16 +7,50 @@ import { GameHUD } from '../ui/GameHUD.js';
 import { AudioManager } from '../systems/AudioManager.js';
 
 export class CastleScene extends Phaser.Scene {
+
     constructor() {
         super('CastleScene');
     }
 
-    create() {
-        // =====================================
-        // CONFIGURACIÓN GENERAL
-        // =====================================
+    // =====================================
+    // CARGA DE RECURSOS DEL JEFE FINAL
+    // =====================================
 
-        this.worldWidth = 5000;
+    preload() {
+        const base = `${import.meta.env.BASE_URL}assets/`;
+
+        for (const state of [
+            'idle',
+            'move',
+            'attack',
+            'hurt',
+            'defeated'
+        ]) {
+            const key = `slime-king-${state}`;
+
+            if (!this.textures.exists(key)) {
+                this.load.image(
+                    key,
+                    `${base}enemies/slime_king_${state}.png`
+                );
+            }
+        }
+
+        if (!this.textures.exists('slime-king-projectile')) {
+            this.load.image(
+                'slime-king-projectile',
+                `${base}objects/slime_king_projectile.png`
+            );
+        }
+    }
+
+    // =====================================
+    // CONFIGURACIÓN GENERAL
+    // =====================================
+
+    create() {
+
+        this.worldWidth = 6240;
         this.worldHeight = 800;
 
         GameState.startLevel(3);
@@ -27,14 +60,20 @@ export class CastleScene extends Phaser.Scene {
         this.isRestarting = false;
         this.levelComplete = false;
 
+        this.bossIntroPlaying = false;
+        this.bossIntroSeen = false;
+
         this.checkpointX = 100;
         this.messageTimer = null;
 
         this.movingPlatforms = [];
         this.slimes = [];
 
+        this.physics.world.resume();
+
         this.physics.world.setBounds(
-            0, 0,
+            0,
+            0,
             this.worldWidth,
             this.worldHeight
         );
@@ -43,15 +82,38 @@ export class CastleScene extends Phaser.Scene {
             true, true, true, false
         );
 
+        this.cameras.main.resetFX();
+
         this.cameras.main.setBounds(
-            0, 0,
+            0,
+            0,
             this.worldWidth,
             540
         );
 
-        // El orden es importante.
+        this.cameras.main.setScroll(0, 0);
+
         this.createBackground();
         this.createPlatforms();
+
+        // Extensión del castillo.
+        this.addPlatform(
+            5620, 510, 1240, 60, 0x625b6e
+        );
+
+        // Plataformas de la arena.
+        for (const [x, y, w] of [
+            [5160, 395, 120],
+            [5380, 325, 115],
+            [5480, 395, 115],
+            [5700, 325, 115],
+            [5830, 395, 120]
+        ]) {
+            this.addPlatform(
+                x, y, w, 22, 0x94839c
+            );
+        }
+
         this.createLava();
         this.createPlayer();
         this.createCoins();
@@ -60,6 +122,7 @@ export class CastleScene extends Phaser.Scene {
         this.createSigns();
         this.createChest();
         this.createInterface();
+        this.createBossArena();
 
         this.hud = new GameHUD(this);
 
@@ -78,20 +141,36 @@ export class CastleScene extends Phaser.Scene {
             500, 0, 0, 0
         );
 
-        // Volver a la selección de niveles con ESC.
-        this.input.keyboard.on('keydown-ESC', () => {
-            if (this.isRestarting || this.levelComplete) {
+        // Regresar a la selección de niveles.
+        const exitCastle = () => {
+
+            if (
+                this.isRestarting ||
+                this.levelComplete ||
+                this.bossIntroPlaying
+            ) {
                 return;
             }
 
-            // Conservar las monedas obtenidas
-            // antes de abandonar voluntariamente.
             GameState.saveCurrentProgress();
 
             AudioManager.playSFX(this, 'ui_click');
             AudioManager.stopMusic();
 
             this.scene.start('LevelSelectScene');
+        };
+
+        this.input.keyboard.on(
+            'keydown-ESC',
+            exitCastle
+        );
+
+        // Evitar eventos duplicados al reiniciar.
+        this.events.once('shutdown', () => {
+            this.input.keyboard.off(
+                'keydown-ESC',
+                exitCastle
+            );
         });
     }
 
@@ -100,11 +179,11 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createBackground() {
+
         this.cameras.main.setBackgroundColor(
             '#211d33'
         );
 
-        // Fondo medieval repetido horizontalmente.
         const background = this.add.tileSprite(
             0,
             0,
@@ -115,19 +194,14 @@ export class CastleScene extends Phaser.Scene {
         .setOrigin(0, 0)
         .setDepth(-20);
 
-        // Mantener las proporciones del fondo.
         const texture = this.textures
             .get('castle-background')
             .getSourceImage();
 
         const scale = 540 / texture.height;
 
-        background.setTileScale(
-            scale,
-            scale
-        );
+        background.setTileScale(scale, scale);
 
-        // Identificador de la torre superior.
         this.add.text(
             1460,
             90,
@@ -141,6 +215,22 @@ export class CastleScene extends Phaser.Scene {
                 strokeThickness: 5
             }
         ).setDepth(-2);
+
+        this.add.text(
+            5480,
+            165,
+            'CÁMARA DEL REY',
+            {
+                fontFamily: 'Pixelify Sans, monospace',
+                fontSize: '30px',
+                fontStyle: 'bold',
+                color: '#ffe4a8',
+                stroke: '#211d30',
+                strokeThickness: 6
+            }
+        )
+        .setOrigin(0.5)
+        .setDepth(-2);
     }
 
     // =====================================
@@ -149,14 +239,8 @@ export class CastleScene extends Phaser.Scene {
 
     addPlatform(x, y, width, height, color) {
 
-        // Conservar la colisión original.
         const object = this.add.rectangle(
-            x,
-            y,
-            width,
-            height,
-            color,
-            0
+            x, y, width, height, color, 0
         );
 
         this.physics.add.existing(
@@ -166,7 +250,6 @@ export class CastleScene extends Phaser.Scene {
 
         this.platforms.add(object);
 
-        // Los segmentos altos corresponden al suelo.
         if (height === 60) {
 
             const ground = this.add.tileSprite(
@@ -192,7 +275,6 @@ export class CastleScene extends Phaser.Scene {
 
         } else {
 
-            // Plataformas metálicas estáticas.
             this.add.image(
                 x,
                 y,
@@ -206,6 +288,7 @@ export class CastleScene extends Phaser.Scene {
     }
 
     createPlatforms() {
+
         this.platforms =
             this.physics.add.staticGroup();
 
@@ -215,31 +298,16 @@ export class CastleScene extends Phaser.Scene {
         // SUELO PRINCIPAL
         // =================================
 
-        // Primer segmento: 0 a 650.
         this.addPlatform(
-            325,
-            510,
-            650,
-            60,
-            0x625b6e
+            325, 510, 650, 60, 0x625b6e
         );
 
-        // Segmento central: 1250 a 3700.
         this.addPlatform(
-            2475,
-            510,
-            2450,
-            60,
-            0x625b6e
+            2475, 510, 2450, 60, 0x625b6e
         );
 
-        // Segmento final: 4300 a 5000.
         this.addPlatform(
-            4650,
-            510,
-            700,
-            60,
-            0x625b6e
+            4650, 510, 700, 60, 0x625b6e
         );
 
         // =================================
@@ -247,14 +315,9 @@ export class CastleScene extends Phaser.Scene {
         // =================================
 
         this.addPlatform(
-            450,
-            405,
-            145,
-            22,
-            0x94839c
+            450, 405, 145, 22, 0x94839c
         );
 
-        // Puente móvil horizontal.
         this.addMovingPlatform({
             x: 740,
             y: 420,
@@ -266,20 +329,14 @@ export class CastleScene extends Phaser.Scene {
             speed: 105
         });
 
-        // Recepción después del foso.
         this.addPlatform(
-            1320,
-            405,
-            145,
-            22,
-            0x94839c
+            1320, 405, 145, 22, 0x94839c
         );
 
         // =================================
         // ZONA 2: ASCENSOR VERTICAL
         // =================================
 
-        // Es necesario para subir a la torre.
         this.addMovingPlatform({
             x: 1660,
             y: 420,
@@ -295,74 +352,36 @@ export class CastleScene extends Phaser.Scene {
         // TORRE SUPERIOR
         // =================================
 
-        // Cinco plataformas estrechas.
-        // Centros separados por 240 px.
-        // Ancho de 105 px.
-        // Huecos de 135 px.
-        //
-        // El personaje debe saltar
-        // incluso al descender.
-
         this.addPlatform(
-            1840,
-            205,
-            105,
-            22,
-            0x94839c
+            1840, 205, 105, 22, 0x94839c
         );
 
         this.addPlatform(
-            2080,
-            165,
-            105,
-            22,
-            0x94839c
+            2080, 165, 105, 22, 0x94839c
         );
 
         this.addPlatform(
-            2320,
-            125,
-            105,
-            22,
-            0x94839c
+            2320, 125, 105, 22, 0x94839c
         );
 
         this.addPlatform(
-            2560,
-            165,
-            105,
-            22,
-            0x94839c
+            2560, 165, 105, 22, 0x94839c
         );
 
         this.addPlatform(
-            2800,
-            225,
-            105,
-            22,
-            0x94839c
+            2800, 225, 105, 22, 0x94839c
         );
 
-        // Salida de la torre.
         this.addPlatform(
-            3040,
-            335,
-            120,
-            22,
-            0x94839c
+            3040, 335, 120, 22, 0x94839c
         );
 
         // =================================
         // ZONA 3: CORREDOR DE FUEGO
         // =================================
 
-        // Preparación para el segundo foso.
         this.addPlatform(
-            3520,
-            380,
-            120,
-            22,
-            0x94839c
+            3520, 380, 120, 22, 0x94839c
         );
 
         // =================================
@@ -381,26 +400,15 @@ export class CastleScene extends Phaser.Scene {
         });
 
         // =================================
-        // ZONA 5: CÁMARA FINAL
+        // ZONA 5: CÁMARA FINAL ORIGINAL
         // =================================
 
-        // Plataforma exclusiva del slime.
-        // Sin otra plataforma debajo.
         this.addPlatform(
-            4510,
-            365,
-            190,
-            22,
-            0x94839c
+            4510, 365, 190, 22, 0x94839c
         );
 
-        // Plataforma estática de la última moneda.
         this.addPlatform(
-            4720,
-            405,
-            135,
-            22,
-            0x94839c
+            4720, 405, 135, 22, 0x94839c
         );
     }
 
@@ -410,8 +418,6 @@ export class CastleScene extends Phaser.Scene {
 
     addMovingPlatform(config) {
 
-        // Colisión invisible.
-        // Conserva las dimensiones originales.
         const object = this.add.rectangle(
             config.x,
             config.y,
@@ -428,8 +434,6 @@ export class CastleScene extends Phaser.Scene {
 
         this.platforms.add(object);
 
-        // Imagen de la plataforma encantada.
-        // Los engranajes quedan debajo de la colisión.
         const visual = this.add.image(
             config.x,
             config.y - 11,
@@ -439,7 +443,6 @@ export class CastleScene extends Phaser.Scene {
         .setDisplaySize(config.width, 36)
         .setDepth(2);
 
-        // Pequeños destellos de energía mágica.
         const magicParticles = [];
 
         for (let i = 0; i < 5; i++) {
@@ -452,23 +455,23 @@ export class CastleScene extends Phaser.Scene {
                 i % 2 === 0
                     ? 0xc56cff
                     : 0xf2d0ff
-            )
-            .setDepth(3);
+            ).setDepth(3);
 
-            const magic = {
+            magicParticles.push({
                 object: particle,
+
                 offsetX: Phaser.Math.Between(
                     -Math.floor(config.width * 0.35),
                     Math.floor(config.width * 0.35)
                 ),
+
                 offsetY: Phaser.Math.Between(20, 35),
+
                 phase: Phaser.Math.FloatBetween(
                     0,
                     Math.PI * 2
                 )
-            };
-
-            magicParticles.push(magic);
+            });
         }
 
         this.movingPlatforms.push({
@@ -485,13 +488,11 @@ export class CastleScene extends Phaser.Scene {
     }
 
     updateMovingPlatforms(delta) {
-        const dt =
-            Math.min(delta, 50) / 1000;
 
-        for (
-            const platform
-            of this.movingPlatforms
-        ) {
+        const dt = Math.min(delta, 50) / 1000;
+
+        for (const platform of this.movingPlatforms) {
+
             const object = platform.object;
 
             const oldX = object.x;
@@ -507,16 +508,12 @@ export class CastleScene extends Phaser.Scene {
                     platform.direction *
                     dt;
 
-                if (
-                    object.x >= platform.maxX
-                ) {
+                if (object.x >= platform.maxX) {
                     object.x = platform.maxX;
                     platform.direction = -1;
                 }
 
-                if (
-                    object.x <= platform.minX
-                ) {
+                if (object.x <= platform.minX) {
                     object.x = platform.minX;
                     platform.direction = 1;
                 }
@@ -528,16 +525,12 @@ export class CastleScene extends Phaser.Scene {
                     platform.direction *
                     dt;
 
-                if (
-                    object.y <= platform.minY
-                ) {
+                if (object.y <= platform.minY) {
                     object.y = platform.minY;
                     platform.direction = -1;
                 }
 
-                if (
-                    object.y >= platform.maxY
-                ) {
+                if (object.y >= platform.maxY) {
                     object.y = platform.maxY;
                     platform.direction = 1;
                 }
@@ -546,8 +539,6 @@ export class CastleScene extends Phaser.Scene {
             const dx = object.x - oldX;
             const dy = object.y - oldY;
 
-            // Mantener al jugador sobre
-            // las plataformas móviles.
             const playerBottom =
                 this.player.body.bottom;
 
@@ -573,16 +564,13 @@ export class CastleScene extends Phaser.Scene {
                 this.player.y += dy;
             }
 
-            // Sincronizar la colisión.
             object.body.updateFromGameObject();
 
-            // Sincronizar la imagen.
             platform.visual.setPosition(
                 object.x,
                 object.y - 11
             );
 
-            // Movimiento decorativo de la magia.
             platform.magicParticles.forEach(magic => {
 
                 const wave =
@@ -609,8 +597,6 @@ export class CastleScene extends Phaser.Scene {
 
     createLava() {
 
-        // Ambas zonas coinciden exactamente
-        // con los huecos del suelo.
         this.lavaZones = [
             {
                 left: 650,
@@ -629,7 +615,6 @@ export class CastleScene extends Phaser.Scene {
             const width =
                 zone.right - zone.left;
 
-            // Base para evitar espacios transparentes.
             this.add.rectangle(
                 zone.left,
                 485,
@@ -640,7 +625,6 @@ export class CastleScene extends Phaser.Scene {
             .setOrigin(0, 0)
             .setDepth(-1);
 
-            // Textura de lava repetida.
             const lava = this.add.tileSprite(
                 zone.left,
                 480,
@@ -655,7 +639,8 @@ export class CastleScene extends Phaser.Scene {
                 .get('castle-lava')
                 .getSourceImage();
 
-            const scale = 60 / texture.height;
+            const scale =
+                60 / texture.height;
 
             lava.setTileScale(
                 scale,
@@ -664,7 +649,6 @@ export class CastleScene extends Phaser.Scene {
 
             this.lavaVisuals.push(lava);
 
-            // Pequeñas chispas sobre la lava.
             for (let i = 0; i < 8; i++) {
 
                 const x = Phaser.Math.Between(
@@ -686,24 +670,28 @@ export class CastleScene extends Phaser.Scene {
 
                 this.tweens.add({
                     targets: spark,
+
                     y: 450,
+
                     alpha: {
                         from: 0.85,
                         to: 0
                     },
+
                     duration: Phaser.Math.Between(
-                        700,
-                        1300
+                        700, 1300
                     ),
+
                     delay: Phaser.Math.Between(
-                        0,
-                        1800
+                        0, 1800
                     ),
+
                     repeat: -1,
+
                     repeatDelay: Phaser.Math.Between(
-                        400,
-                        1200
+                        400, 1200
                     ),
+
                     ease: 'Sine.easeOut'
                 });
             }
@@ -712,8 +700,8 @@ export class CastleScene extends Phaser.Scene {
 
     updateLavaVisuals(delta) {
 
-        // Animación exclusivamente gráfica.
-        const dt = Math.min(delta, 50) / 1000;
+        const dt =
+            Math.min(delta, 50) / 1000;
 
         this.lavaVisuals.forEach(lava => {
             lava.tilePositionX += 12 * dt;
@@ -721,10 +709,12 @@ export class CastleScene extends Phaser.Scene {
     }
 
     checkLava() {
+
         if (
             this.isInvulnerable ||
             this.isRestarting ||
-            this.levelComplete
+            this.levelComplete ||
+            this.bossIntroPlaying
         ) {
             return;
         }
@@ -735,10 +725,8 @@ export class CastleScene extends Phaser.Scene {
             this.lavaZones.some(zone => {
 
                 const overlapsHorizontally =
-                    body.right >
-                        zone.left + 8 &&
-                    body.left <
-                        zone.right - 8;
+                    body.right > zone.left + 8 &&
+                    body.left < zone.right - 8;
 
                 const fallingIntoPit =
                     body.bottom >= 485;
@@ -750,10 +738,7 @@ export class CastleScene extends Phaser.Scene {
             });
 
         if (touchingLava) {
-            this.damagePlayer(
-                null,
-                'lava'
-            );
+            this.damagePlayer(null, 'lava');
         }
     }
 
@@ -762,16 +747,15 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createPlayer() {
+
         this.player = new Player(
             this,
             100,
             400
         );
 
-        // Solo un salto en el castillo.
         this.player.setDoubleJump(false);
 
-        // Juan permanece delante de la decoración.
         this.player.setDepth(10);
 
         this.physics.add.collider(
@@ -785,37 +769,35 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createCoins() {
+
         this.coinManager = new CoinManager(
             this,
             this.player
         );
 
         const positions = [
-            // 1. Inicio.
+
             [450, 360],
 
-            // 2. Primer foso.
             [940, 335],
 
-            // 3 a 7. Torre superior.
             [1840, 160],
             [2080, 120],
             [2320, 80],
             [2560, 120],
             [2800, 180],
 
-            // 8. Salida de la torre.
             [3040, 290],
 
-            // 9. Segundo foso.
             [4000, 335],
 
-            // 10. Cámara final.
             [4720, 360]
+
         ];
 
         positions.forEach(
             ([x, y], index) => {
+
                 this.coinManager.createCoin(
                     `castle-${index + 1}`,
                     x,
@@ -830,6 +812,7 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createEnemies() {
+
         this.slimes = [];
 
         const createFireSlime = (
@@ -838,6 +821,7 @@ export class CastleScene extends Phaser.Scene {
             right,
             y = 440
         ) => {
+
             const slime = new Slime(
                 this,
                 x,
@@ -858,6 +842,7 @@ export class CastleScene extends Phaser.Scene {
                 this.player,
                 slime,
                 (player, enemy) => {
+
                     this.damagePlayer(
                         enemy,
                         'slime'
@@ -868,26 +853,21 @@ export class CastleScene extends Phaser.Scene {
             this.slimes.push(slime);
         };
 
-        // SLIME 1
-        // Antes del ascensor.
-        // Patrulla libre de pinchos.
+        // Slime 1.
         createFireSlime(
             1530,
             1400,
             1880
         );
 
-        // SLIME 2
-        // Después de la torre.
+        // Slime 2.
         createFireSlime(
             3260,
             3180,
             3680
         );
 
-        // SLIME 3
-        // Encima de su propia plataforma.
-        // Altura adaptada a y = 365.
+        // Slime 3.
         createFireSlime(
             4510,
             4450,
@@ -901,6 +881,7 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createSpikes() {
+
         this.spikes =
             this.physics.add.staticGroup();
 
@@ -909,15 +890,11 @@ export class CastleScene extends Phaser.Scene {
             count
         ) => {
 
-            for (
-                let i = 0;
-                i < count;
-                i++
-            ) {
+            for (let i = 0; i < count; i++) {
+
                 const x =
                     startX + i * 24;
 
-                // Imagen del pincho metálico.
                 this.add.image(
                     x,
                     480,
@@ -927,7 +904,6 @@ export class CastleScene extends Phaser.Scene {
                 .setDisplaySize(24, 32)
                 .setDepth(3);
 
-                // Conservar la colisión original.
                 const hitbox =
                     this.add.rectangle(
                         x,
@@ -947,28 +923,15 @@ export class CastleScene extends Phaser.Scene {
             }
         };
 
-        // Bajo la primera parte de la torre.
-        createSpikeGroup(
-            1900,
-            9
-        );
-
-        // Bajo la segunda parte de la torre.
-        createSpikeGroup(
-            2450,
-            9
-        );
-
-        // Antes del cofre.
-        createSpikeGroup(
-            4310,
-            6
-        );
+        createSpikeGroup(1900, 9);
+        createSpikeGroup(2450, 9);
+        createSpikeGroup(4310, 6);
 
         this.physics.add.overlap(
             this.player,
             this.spikes,
             () => {
+
                 this.damagePlayer(
                     null,
                     'spikes'
@@ -982,9 +945,11 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createSigns() {
+
         this.signs = [
             {
                 x: 170,
+
                 text:
                     'Última audiencia:\n' +
                     'Las plataformas encantadas se mueven.\n' +
@@ -992,14 +957,24 @@ export class CastleScene extends Phaser.Scene {
             },
             {
                 x: 3400,
+
                 text:
                     'El veredicto está cerca.\n' +
                     'Necesitas las 30 monedas\n' +
                     'para abrir el cofre.'
+            },
+            {
+                x: 4900,
+
+                text:
+                    '¡La última prueba te espera!\n' +
+                    'Derrota al Rey de los Slimes.\n' +
+                    'Salta sobre su cabeza y esquiva sus ataques.'
             }
         ];
 
         this.signs.forEach(sign => {
+
             this.add.image(
                 sign.x,
                 480,
@@ -1016,9 +991,9 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     createChest() {
-        this.chestX = 4900;
 
-        // Sprite del cofre cerrado.
+        this.chestX = 6120;
+
         this.chest = this.add.image(
             this.chestX,
             475,
@@ -1030,7 +1005,6 @@ export class CastleScene extends Phaser.Scene {
             .setDisplaySize(96, 96)
             .setDepth(5);
 
-        // Identificador del cofre.
         this.add.text(
             this.chestX,
             365,
@@ -1054,13 +1028,7 @@ export class CastleScene extends Phaser.Scene {
 
     createInterface() {
 
-        // Las instrucciones ahora se muestran
-        // exclusivamente desde GameHUD.
-
-        // =====================================
-        // TÍTULO DEL NIVEL
-        // =====================================
-
+        // Título inicial del castillo.
         this.titleContainer = this.add.container(
             480,
             105
@@ -1069,31 +1037,16 @@ export class CastleScene extends Phaser.Scene {
         .setDepth(110);
 
         const titleShadow = this.add.rectangle(
-            0,
-            4,
-            610,
-            48,
-            0x10101a,
-            0.55
+            0, 4, 610, 48, 0x10101a, 0.55
         );
 
         const titleBackground = this.add.rectangle(
-            0,
-            0,
-            610,
-            48,
-            0x211d30,
-            0.95
+            0, 0, 610, 48, 0x211d30, 0.95
         )
         .setStrokeStyle(2, 0xd6a14d);
 
         const titleInnerBorder = this.add.rectangle(
-            0,
-            0,
-            598,
-            36,
-            0x211d30,
-            0
+            0, 0, 598, 36, 0x211d30, 0
         )
         .setStrokeStyle(1, 0x766079);
 
@@ -1118,23 +1071,20 @@ export class CastleScene extends Phaser.Scene {
             title
         ]);
 
-        // El título se desvanece después
-        // de presentar el nivel.
         this.time.delayedCall(3500, () => {
+
             this.tweens.add({
                 targets: this.titleContainer,
                 alpha: 0,
                 duration: 500,
+
                 onComplete: () => {
                     this.titleContainer.setVisible(false);
                 }
             });
         });
 
-        // =====================================
-        // PANEL DE MENSAJES
-        // =====================================
-
+        // Panel de mensajes.
         this.messageContainer = this.add.container(
             480,
             145
@@ -1143,55 +1093,31 @@ export class CastleScene extends Phaser.Scene {
         .setDepth(200)
         .setVisible(false);
 
-        // Sombra del panel.
         this.messageShadow = this.add.rectangle(
-            4,
-            5,
-            560,
-            120,
-            0x10101a,
-            0.6
+            4, 5, 560, 120, 0x10101a, 0.6
         );
 
-        // Fondo principal.
         this.messageBackground = this.add.rectangle(
-            0,
-            0,
-            560,
-            120,
-            0x30283d,
-            0.97
+            0, 0, 560, 120, 0x30283d, 0.97
         )
         .setStrokeStyle(3, 0xd6a14d);
 
-        // Borde decorativo interior.
         this.messageInnerBorder = this.add.rectangle(
-            0,
-            0,
-            548,
-            108,
-            0x30283d,
-            0
+            0, 0, 548, 108, 0x30283d, 0
         )
         .setStrokeStyle(1, 0x806b79);
 
-        // Adornos de las esquinas.
         this.messageCorners = [];
 
         for (let i = 0; i < 4; i++) {
 
             const corner = this.add.rectangle(
-                0,
-                0,
-                6,
-                6,
-                0xffd166
+                0, 0, 6, 6, 0xffd166
             );
 
             this.messageCorners.push(corner);
         }
 
-        // Texto del mensaje.
         this.message = this.add.text(
             0,
             0,
@@ -1217,12 +1143,15 @@ export class CastleScene extends Phaser.Scene {
         ]);
     }
 
-    showMessage(
-        text,
-        duration = 3000
-    ) {
+    // =====================================
+    // MOSTRAR MENSAJES
+    // =====================================
+
+    showMessage(text, duration = 3000) {
+
         if (this.messageTimer) {
             this.messageTimer.remove();
+            this.messageTimer = null;
         }
 
         this.tweens.killTweensOf(
@@ -1231,8 +1160,6 @@ export class CastleScene extends Phaser.Scene {
 
         this.message.setText(text);
 
-        // Ajustar el tamaño del panel
-        // a la cantidad de texto.
         const width = Math.max(
             330,
             Math.min(
@@ -1259,7 +1186,6 @@ export class CastleScene extends Phaser.Scene {
             height - 12
         );
 
-        // Reposicionar los adornos.
         const cornerPositions = [
             [-width / 2 + 8, -height / 2 + 8],
             [width / 2 - 8, -height / 2 + 8],
@@ -1269,6 +1195,7 @@ export class CastleScene extends Phaser.Scene {
 
         this.messageCorners.forEach(
             (corner, index) => {
+
                 corner.setPosition(
                     cornerPositions[index][0],
                     cornerPositions[index][1]
@@ -1276,11 +1203,11 @@ export class CastleScene extends Phaser.Scene {
             }
         );
 
-        // Mantener todos los mensajes arriba,
-        // debajo del HUD y del título inicial.
         const top = this.titleContainer.visible
             ? 145
-            : 78;
+            : this.bossActive
+                ? 100
+                : 78;
 
         this.messageContainer.setPosition(
             480,
@@ -1292,7 +1219,6 @@ export class CastleScene extends Phaser.Scene {
             .setAlpha(0)
             .setScale(0.97);
 
-        // Animación de entrada.
         this.tweens.add({
             targets: this.messageContainer,
             alpha: 1,
@@ -1312,6 +1238,7 @@ export class CastleScene extends Phaser.Scene {
                         duration: 180,
 
                         onComplete: () => {
+
                             this.messageContainer
                                 .setVisible(false);
                         }
@@ -1328,9 +1255,6 @@ export class CastleScene extends Phaser.Scene {
 
     updateCheckpoint() {
 
-        // Se conservan los dos primeros puntos.
-        // Se elimina el último de la cámara final.
-
         const checkpoints = [
             {
                 x: 1300,
@@ -1342,17 +1266,19 @@ export class CastleScene extends Phaser.Scene {
             }
         ];
 
-        for (
-            const point of checkpoints
-        ) {
+        for (const point of checkpoints) {
+
             if (
-                this.player.x >=
-                    point.threshold &&
+                this.player.x >= point.threshold &&
                 this.checkpointX < point.x
             ) {
+
                 this.checkpointX = point.x;
 
-                AudioManager.playSFX(this, 'checkpoint');
+                AudioManager.playSFX(
+                    this,
+                    'checkpoint'
+                );
 
                 this.showMessage(
                     '¡Punto de control alcanzado!',
@@ -1363,35 +1289,57 @@ export class CastleScene extends Phaser.Scene {
     }
 
     // =====================================
-    // 13. SISTEMA DE DAÑO
+    // 13. SISTEMA DE DAÑO CORREGIDO
     // =====================================
 
     damagePlayer(enemy = null, cause = 'fall') {
+
         if (
             this.isInvulnerable ||
             this.isRestarting ||
-            this.levelComplete
+            this.levelComplete ||
+            this.bossIntroPlaying
         ) {
             return;
         }
 
         this.isInvulnerable = true;
 
+        // Durante el combate, eliminar proyectiles
+        // y detener temporalmente al jefe.
+        if (this.bossActive) {
+
+            // Eliminar los proyectiles anteriores.
+            this.clearBossShots();
+        }
+
         const lives = GameState.loseLife();
 
         this.events.emit('livesChanged');
 
-        // Derrota.
+        // =====================================
+        // DERROTA COMPLETA
+        // =====================================
+
         if (lives <= 0) {
+
             this.isRestarting = true;
 
-            // Evitar que Juan muera fuera de la pantalla
-            // o que quede oculto debajo de la lava.
+            this.bossIntroPlaying = false;
+
+            // Detener todos los enemigos.
+            this.freezeCastleEnemies();
+
+            // Eliminar cualquier ataque pendiente.
+            this.clearBossShots();
+
+            // Mostrar la derrota en una posición segura.
             if (
                 cause === 'lava' ||
                 cause === 'fall'
             ) {
-                this.player.setPosition(
+
+                this.player.body.reset(
                     this.checkpointX,
                     448
                 );
@@ -1402,8 +1350,21 @@ export class CastleScene extends Phaser.Scene {
                 );
             }
 
+            // Detener animaciones anteriores.
+            this.tweens.killTweensOf(
+                this.player
+            );
+
+            this.player.setAlpha(1);
+
+            this.player.setVelocity(0, 0);
+
             this.player.playDeath();
-            AudioManager.playSFX(this, 'game_over');
+
+            AudioManager.playSFX(
+                this,
+                'game_over'
+            );
 
             this.showMessage(
                 'CASO ARCHIVADO\n' +
@@ -1411,21 +1372,50 @@ export class CastleScene extends Phaser.Scene {
                 1500
             );
 
+            // Reiniciar SIEMPRE todo el castillo.
             this.time.delayedCall(1500, () => {
-                GameState.restartLevel();
-                this.scene.restart();
+
+                this.cameras.main.resetFX();
+
+                this.cameras.main.fadeOut(
+                    450, 0, 0, 0
+                );
+
+                this.time.delayedCall(500, () => {
+
+                    AudioManager.stopMusic();
+
+                    this.physics.world.resume();
+
+                    GameState.restartLevel();
+
+                    this.scene.restart();
+                });
             });
 
             return;
         }
 
-        // Mostrar postura de daño.
-        this.player.playHurt();
-        AudioManager.playSFX(this, 'hurt');
+        // =====================================
+        // PÉRDIDA DE UNA VIDA
+        // =====================================
 
-        if (cause === 'slime' && enemy) {
+        this.player.playHurt();
+
+        AudioManager.playSFX(
+            this,
+            'hurt'
+        );
+
+        if (
+            cause === 'slime' &&
+            enemy
+        ) {
+
             const direction =
-                this.player.x < enemy.x ? -1 : 1;
+                this.player.x < enemy.x
+                    ? -1
+                    : 1;
 
             this.player.setVelocity(
                 direction * 220,
@@ -1434,14 +1424,16 @@ export class CastleScene extends Phaser.Scene {
 
         } else {
 
-            // Lava, pinchos o caída.
-            this.player.setPosition(
+            // Regresar al último checkpoint.
+            // Durante el jefe será el de la arena.
+            this.player.body.reset(
                 this.checkpointX,
                 400
             );
 
             this.player.setVelocity(0, 0);
             this.player.jumpsUsed = 0;
+            this.player.wasGrounded = false;
         }
 
         // Invulnerabilidad temporal.
@@ -1453,7 +1445,9 @@ export class CastleScene extends Phaser.Scene {
             repeat: 7,
 
             onComplete: () => {
+
                 this.player.setAlpha(1);
+
                 this.isInvulnerable = false;
             }
         });
@@ -1464,13 +1458,37 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     interactWithChest() {
-        if (this.levelComplete) {
+
+        if (
+            this.levelComplete ||
+            this.isRestarting ||
+            this.bossIntroPlaying
+        ) {
+            return;
+        }
+
+        if (!this.bossDefeated) {
+
+            AudioManager.playSFX(
+                this,
+                'ui_denied'
+            );
+
+            this.showMessage(
+                'EL COFRE ESTÁ PROTEGIDO\n' +
+                'Primero debes derrotar al Rey de los Slimes.',
+                3000
+            );
+
             return;
         }
 
         if (!GameState.canOpenChest()) {
 
-            AudioManager.playSFX(this, 'ui_denied');
+            AudioManager.playSFX(
+                this,
+                'ui_denied'
+            );
 
             const missing =
                 30 - GameState.totalCoins;
@@ -1494,26 +1512,30 @@ export class CastleScene extends Phaser.Scene {
     // =====================================
 
     completeCastle() {
+
         if (this.levelComplete) {
             return;
         }
 
         this.levelComplete = true;
 
+        this.freezeCastleEnemies();
+
         GameState.completeLevel();
 
-        // Celebración de Juan.
         this.player.playVictory();
 
-        // Mantener el cofre cerrado.
-        this.chest.setTexture('chest-closed');
+        this.chest.setTexture(
+            'chest-closed'
+        );
 
-        // Destellos dorados.
         this.createChestEffect();
 
-        AudioManager.playSFX(this, 'magic_reveal');
+        AudioManager.playSFX(
+            this,
+            'magic_reveal'
+        );
 
-        // Hacer brillar el cofre.
         this.chest.setTintFill(0xffe4a8);
 
         this.time.delayedCall(180, () => {
@@ -1536,12 +1558,19 @@ export class CastleScene extends Phaser.Scene {
         );
 
         this.time.delayedCall(2000, () => {
+
             AudioManager.stopMusic();
+
             this.scene.start('EndingScene');
         });
     }
 
+    // =====================================
+    // EFECTOS DEL COFRE
+    // =====================================
+
     createChestEffect() {
+
         const colors = [
             0xffd700,
             0xffe58a,
@@ -1549,15 +1578,18 @@ export class CastleScene extends Phaser.Scene {
             0xf3a54a
         ];
 
-        // Destellos dorados.
         for (let i = 0; i < 24; i++) {
 
             const particle = this.add.rectangle(
                 this.chestX +
                     Phaser.Math.Between(-25, 25),
+
                 425,
+
                 Phaser.Math.Between(3, 6),
+
                 Phaser.Math.Between(3, 6),
+
                 Phaser.Utils.Array.GetRandom(colors)
             );
 
@@ -1573,12 +1605,15 @@ export class CastleScene extends Phaser.Scene {
                     Phaser.Math.Between(50, 130),
 
                 alpha: 0,
-                angle: Phaser.Math.Between(-180, 180),
+
+                angle: Phaser.Math.Between(
+                    -180, 180
+                ),
+
                 scale: 0.2,
 
                 duration: Phaser.Math.Between(
-                    600,
-                    1400
+                    600, 1400
                 ),
 
                 ease: 'Quad.easeOut',
@@ -1589,7 +1624,6 @@ export class CastleScene extends Phaser.Scene {
             });
         }
 
-        // Pequeño efecto de iluminación.
         const glow = this.add.circle(
             this.chestX,
             425,
@@ -1612,13 +1646,1100 @@ export class CastleScene extends Phaser.Scene {
     }
 
     // =====================================
-    // 16. ACTUALIZACIÓN DEL NIVEL
+    // 16. JEFE FINAL: REY DE LOS SLIMES
+    // =====================================
+
+    createBossArena() {
+
+        this.bossHP = 10;
+
+        this.bossActive = false;
+        this.bossDefeated = false;
+
+        this.bossDirection = -1;
+
+        this.bossHurtUntil = 0;
+        this.bossAttackUntil = 0;
+        this.bossNextAttack = 0;
+        this.bossResumeAt = 0;
+        this.bossContactProtectionUntil = 0;
+
+        // Grupo de proyectiles.
+        this.bossShots = this.physics.add.group({
+            allowGravity: false
+        });
+
+        // =====================================
+        // CUERPO FÍSICO DEL JEFE
+        // =====================================
+
+        this.bossBody = this.add.rectangle(
+            5680,
+            425,
+            120,
+            110,
+            0xff0000,
+            0
+        );
+
+        this.physics.add.existing(
+            this.bossBody
+        );
+
+        this.bossBody.body.setAllowGravity(false);
+
+        this.bossBody.body.enable = false;
+
+        // =====================================
+        // IMAGEN DEL JEFE
+        // =====================================
+
+        this.bossVisual = this.add.image(
+            5680,
+            482,
+            'slime-king-idle'
+        )
+        .setOrigin(0.5, 1)
+        .setDisplaySize(128, 128)
+        .setDepth(8);
+
+        // Contacto con el jefe.
+        this.physics.add.overlap(
+            this.player,
+            this.bossBody,
+            () => {
+                this.hitBoss();
+            }
+        );
+
+        // Contacto con los proyectiles.
+        this.physics.add.overlap(
+            this.player,
+            this.bossShots,
+            (player, shot) => {
+
+                if (
+                    !this.bossActive ||
+                    this.bossIntroPlaying ||
+                    this.isInvulnerable ||
+                    this.isRestarting ||
+                    this.levelComplete ||
+                    !shot.active
+                ) {
+                    return;
+                }
+
+                shot.destroy();
+
+                this.damagePlayer(
+                    null,
+                    'boss'
+                );
+            }
+        );
+
+        // =====================================
+        // PUERTAS DE LA ARENA
+        // =====================================
+
+        this.bossEntry = this.makeBossGate(
+            5008,
+            false
+        );
+
+        this.bossExit = this.makeBossGate(
+            5950,
+            true
+        );
+
+        // =====================================
+        // BARRA DE VIDA
+        // =====================================
+
+        this.bossHUD = this.add.container(
+            480,
+            65
+        )
+        .setScrollFactor(0)
+        .setDepth(120)
+        .setVisible(false);
+
+        const background = this.add.rectangle(
+            0,
+            0,
+            360,
+            40,
+            0x211d30,
+            0.97
+        )
+        .setStrokeStyle(2, 0xd6a14d);
+
+        const name = this.add.text(
+            0,
+            -10,
+            'REY DE LOS SLIMES',
+            {
+                fontFamily: 'Pixelify Sans, monospace',
+                fontSize: '16px',
+                fontStyle: 'bold',
+                color: '#ffe4a8'
+            }
+        ).setOrigin(0.5);
+
+        this.bossHealthBar =
+            this.add.graphics();
+
+        this.bossHUD.add([
+            background,
+            name,
+            this.bossHealthBar
+        ]);
+
+        this.drawBossHealth();
+    }
+
+    // =====================================
+    // CREAR PUERTAS
+    // =====================================
+
+    makeBossGate(x, closed) {
+
+        const gate = this.add.rectangle(
+            x,
+            240,
+            16,
+            480,
+            0x514357
+        );
+
+        gate
+            .setStrokeStyle(3, 0xa48b75)
+            .setDepth(7)
+            .setVisible(closed);
+
+        this.physics.add.existing(
+            gate,
+            true
+        );
+
+        gate.body.enable = closed;
+
+        this.physics.add.collider(
+            this.player,
+            gate
+        );
+
+        return gate;
+    }
+
+    setBossGate(gate, closed) {
+
+        gate.setVisible(closed);
+
+        gate.body.enable = closed;
+    }
+
+    // =====================================
+    // BARRA DE VIDA DEL JEFE
+    // =====================================
+
+    drawBossHealth() {
+
+        this.bossHealthBar.clear();
+
+        for (let i = 0; i < 10; i++) {
+
+            this.bossHealthBar.fillStyle(
+                i < this.bossHP
+                    ? 0xd44450
+                    : 0x49303c,
+                1
+            );
+
+            this.bossHealthBar.fillRect(
+                -150 + i * 30,
+                3,
+                27,
+                11
+            );
+        }
+    }
+
+    // =====================================
+    // TRANSICIÓN CINEMATOGRÁFICA AL JEFE
+    // =====================================
+
+    startBoss() {
+
+        if (
+            this.bossIntroPlaying ||
+            this.bossIntroSeen ||
+            this.bossActive ||
+            this.bossDefeated ||
+            this.isRestarting ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        this.bossIntroPlaying = true;
+        this.bossIntroSeen = true;
+
+        // Detener completamente a Juan.
+        this.player.setVelocity(0, 0);
+        this.player.anims.stop();
+
+        this.player.setTexture('juan-idle');
+
+        // Pausar la física durante la transición.
+        this.physics.world.pause();
+
+        // Ocultar mensajes anteriores.
+        if (this.messageTimer) {
+
+            this.messageTimer.remove();
+
+            this.messageTimer = null;
+        }
+
+        this.tweens.killTweensOf(
+            this.messageContainer
+        );
+
+        this.messageContainer.setVisible(false);
+
+        this.titleContainer.setVisible(false);
+
+        // Detener la música.
+        AudioManager.stopMusic();
+
+        // Limpiar efectos anteriores de cámara.
+        this.cameras.main.resetFX();
+
+        // Primera parte: oscurecer.
+        this.cameras.main.fadeOut(
+            650, 0, 0, 0
+        );
+
+        this.time.delayedCall(700, () => {
+
+            if (
+                this.isRestarting ||
+                this.levelComplete
+            ) {
+                this.physics.world.resume();
+                return;
+            }
+
+            // Colocar a Juan correctamente
+            // dentro de la cámara del jefe.
+            this.player.body.reset(
+                5070,
+                448
+            );
+
+            this.player.setVelocity(0, 0);
+
+            this.player.jumpsUsed = 0;
+
+            // Preparar la arena mientras
+            // la pantalla permanece oscura.
+            this.activateBossFight();
+
+            // Segunda parte: revelar el escenario.
+            this.cameras.main.fadeIn(
+                650, 0, 0, 0
+            );
+
+            this.time.delayedCall(700, () => {
+
+                if (
+                    this.isRestarting ||
+                    this.levelComplete
+                ) {
+                    this.physics.world.resume();
+                    return;
+                }
+
+                // Terminar la transición.
+                this.bossIntroPlaying = false;
+
+                // Recuperar controles y física.
+                this.physics.world.resume();
+
+                this.player.setVelocity(0, 0);
+
+                // Dar tiempo para prepararse.
+                this.bossNextAttack =
+                    this.time.now + 1800;
+
+                this.bossResumeAt =
+                    this.time.now + 1000;
+
+                // Reanudar música.
+                AudioManager.playMusic(
+                    this,
+                    'castle_theme'
+                );
+
+                AudioManager.playSFX(
+                    this,
+                    'checkpoint'
+                );
+
+                this.showMessage(
+                    '¡REY DE LOS SLIMES!\n' +
+                    'Salta sobre su cabeza y esquiva sus proyectiles.',
+                    1800
+                );
+            });
+        });
+    }
+
+    // =====================================
+    // ACTIVAR COMBATE
+    // =====================================
+
+    activateBossFight() {
+
+        if (
+            this.bossActive ||
+            this.bossDefeated
+        ) {
+            return;
+        }
+
+        this.bossActive = true;
+
+        // Checkpoint para pérdida de una vida.
+        this.checkpointX = 5070;
+
+        this.setBossGate(
+            this.bossEntry,
+            true
+        );
+
+        this.setBossGate(
+            this.bossExit,
+            true
+        );
+
+        this.bossBody.body.enable = true;
+
+        this.bossBody.body.setVelocity(
+            0,
+            0
+        );
+
+        this.bossHUD.setVisible(true);
+
+        this.titleContainer.setVisible(false);
+
+        // Cámara fija para mostrar toda la arena.
+        this.cameras.main.stopFollow();
+
+        this.cameras.main.setScroll(
+            5000,
+            0
+        );
+
+        // No iniciar ataques durante la transición.
+        this.bossNextAttack = Infinity;
+
+        this.bossResumeAt = Infinity;
+    }
+
+    // =====================================
+    // FASES DE DIFICULTAD
+    // =====================================
+
+    getBossPhase() {
+
+        // FASE 1: 10 a 7 puntos de vida.
+        if (this.bossHP >= 7) {
+
+            return {
+                speed: 100,
+                shotSpeed: 230,
+                count: 3,
+                interval: 2000
+            };
+        }
+
+        // FASE 2: 6 a 4 puntos de vida.
+        if (this.bossHP >= 4) {
+
+            return {
+                speed: 150,
+                shotSpeed: 300,
+                count: 5,
+                interval: 1500
+            };
+        }
+
+        // FASE 3: 3 a 1 puntos de vida.
+        return {
+            speed: 200,
+            shotSpeed: 380,
+            count: 7,
+            interval: 1000
+        };
+    }
+
+    // =====================================
+    // ACTUALIZAR JEFE
+    // =====================================
+
+    updateBoss(time) {
+
+        if (
+            this.bossIntroPlaying ||
+            this.bossDefeated ||
+            this.isRestarting ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        // Esperar la entrada de Juan.
+        if (!this.bossActive) {
+
+            if (this.player.x >= 5050) {
+                this.startBoss();
+            }
+
+            return;
+        }
+
+        const boss = this.bossBody;
+
+        const phase = this.getBossPhase();
+
+        // =====================================
+        // PATRULLA HORIZONTAL
+        // =====================================
+
+        if (boss.x <= 5260) {
+            this.bossDirection = 1;
+        }
+
+        if (boss.x >= 5820) {
+            this.bossDirection = -1;
+        }
+
+        const mustStop =
+            time < this.bossResumeAt ||
+            time < this.bossHurtUntil - 750;
+
+        boss.body.setVelocityX(
+            mustStop
+                ? 0
+                : phase.speed *
+                    this.bossDirection
+        );
+
+        this.bossVisual.setPosition(
+            boss.x,
+            482
+        );
+
+        // =====================================
+        // ANIMACIONES
+        // =====================================
+
+        let state =
+            Math.floor(time / 180) % 2
+                ? 'move'
+                : 'idle';
+
+        if (mustStop) {
+            state = 'idle';
+        }
+
+        if (time < this.bossAttackUntil) {
+            state = 'attack';
+        }
+
+        if (time < this.bossHurtUntil - 750) {
+            state = 'hurt';
+        }
+
+        this.bossVisual.setTexture(
+            `slime-king-${state}`
+        );
+
+        this.bossVisual.setAlpha(
+            time < this.bossHurtUntil &&
+            Math.floor(time / 90) % 2
+                ? 0.5
+                : 1
+        );
+
+        // =====================================
+        // ATAQUES
+        // =====================================
+
+        if (
+            time >= this.bossNextAttack &&
+            time >= this.bossResumeAt &&
+            time >= this.bossHurtUntil
+        ) {
+
+            this.bossAttackUntil =
+                time + 220;
+
+            this.bossNextAttack =
+                time + phase.interval;
+
+            this.fireBossShots(
+                phase,
+                time
+            );
+        }
+
+        // Eliminar proyectiles fuera de la arena.
+        for (
+            const shot
+            of [...this.bossShots.getChildren()]
+        ) {
+
+            if (
+                time >= shot.expiresAt ||
+                shot.x < 5000 ||
+                shot.x > 5960 ||
+                shot.y < -30 ||
+                shot.y > 550
+            ) {
+
+                shot.destroy();
+            }
+        }
+    }
+
+    // =====================================
+    // DISPARAR BOLAS DE SLIME
+    // =====================================
+
+    fireBossShots(phase, time) {
+
+        if (
+            !this.bossActive ||
+            this.bossIntroPlaying ||
+            this.isRestarting ||
+            this.bossDefeated ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        AudioManager.playSFX(
+            this,
+            'boss_shoot'
+        );
+        
+        const x =
+            this.bossBody.x;
+
+        const y = 443;
+
+        const aim = Math.atan2(
+            this.player.body.center.y - y,
+            this.player.body.center.x - x
+        );
+
+        for (let i = 0; i < phase.count; i++) {
+
+            const angle =
+                aim +
+                (
+                    i -
+                    (phase.count - 1) / 2
+                ) * 0.20;
+
+            const shot =
+                this.bossShots.create(
+                    x + Math.cos(angle) * 58,
+                    y + Math.sin(angle) * 18,
+                    'slime-king-projectile'
+                );
+
+            shot
+                .setDisplaySize(24, 24)
+                .setDepth(9);
+
+            shot.body.setAllowGravity(false);
+
+            const radius =
+                shot.width * 10 / 24;
+
+            shot.body.setCircle(
+                radius,
+                shot.width * 2 / 24,
+                shot.height * 2 / 24
+            );
+
+            shot.setVelocity(
+                Math.cos(angle) *
+                    phase.shotSpeed,
+
+                Math.sin(angle) *
+                    phase.shotSpeed
+            );
+
+            shot.expiresAt =
+                time + 4500;
+        }
+    }
+
+    // =====================================
+    // DETECTAR GOLPES CONTRA EL JEFE
+    // =====================================
+
+   hitBoss() {
+
+        if (
+            !this.bossActive ||
+            this.bossIntroPlaying ||
+            this.bossDefeated ||
+            this.isRestarting ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        const p = this.player.body;
+        const b = this.bossBody.body;
+
+        if (
+            !p ||
+            !b ||
+            !p.enable ||
+            !b.enable
+        ) {
+            return;
+        }
+
+        // =====================================
+        // DETECCIÓN AMPLIADA DEL GOLPE
+        // =====================================
+
+        // Juan debe estar descendiendo.
+        const falling =
+            p.velocity.y > 0;
+
+        // Detectar contacto en cualquier punto
+        // horizontal del cuerpo del slime.
+        const horizontalContact =
+            p.right > b.left &&
+            p.left < b.right;
+
+        // Permitir golpes en toda la mitad
+        // superior del cuerpo del jefe.
+        const aboveBoss =
+            p.center.y < b.center.y;
+
+        // Mayor tolerancia al aterrizar.
+        const previousBottom =
+            p.prev.y + p.height;
+
+        const validLanding =
+            previousBottom <= b.top + 40;
+
+        const stomp =
+            falling &&
+            horizontalContact &&
+            aboveBoss &&
+            validLanding;
+
+        // =====================================
+        // GOLPE EXITOSO
+        // =====================================
+
+        if (stomp) {
+
+            // Rebotar inmediatamente.
+            this.player.setVelocityY(-380);
+
+            this.player.jumpsUsed = 1;
+
+            // Evitar que el contacto posterior al golpe
+            // también provoque daño a Juan.
+            this.bossContactProtectionUntil =
+                this.time.now + 350;
+
+            // Evitar que un mismo salto
+            // quite múltiples puntos de vida.
+            if (
+                this.time.now <
+                this.bossHurtUntil
+            ) {
+                return;
+            }
+            //// MODO DE PRUEBAS: derrotar al jefe de un solo golpe.
+//this.bossHP = 0;
+            this.bossHP--;
+
+            // Invulnerabilidad temporal del jefe.
+            this.bossHurtUntil =
+                this.time.now + 1000;
+
+            // Cancelar el ataque que estaba preparando.
+            this.bossAttackUntil = 0;
+
+            // Reiniciar el temporizador de ataque.
+            const phase = this.getBossPhase();
+
+            this.bossNextAttack =
+                this.time.now + phase.interval;
+
+            // Retrasar el siguiente ataque después de recibir daño.
+            this.bossNextAttack = this.time.now + 1800;
+
+            // Cancelar la animación de ataque actual.
+            this.bossAttackUntil = 0;
+
+            this.drawBossHealth();
+
+            AudioManager.playSFX(
+                this,
+                'boss_hit'
+            );
+
+            this.createBossHitParticles();
+
+            // Comprobar derrota definitiva.
+            if (this.bossHP <= 0) {
+
+                this.defeatBoss();
+            }
+
+            return;
+        }
+
+        // =====================================
+        // CONTACTO LATERAL O INFERIOR
+        // =====================================
+
+        if (
+            !this.isInvulnerable &&
+            this.time.now >= this.bossContactProtectionUntil
+        ) {
+
+            this.damagePlayer(
+                null,
+                'boss'
+            );
+        }
+    }
+
+    // =====================================
+    // PARTÍCULAS DE DAÑO
+    // =====================================
+
+    createBossHitParticles() {
+
+        for (let i = 0; i < 10; i++) {
+
+            const particle = this.add.rectangle(
+                this.bossBody.x +
+                    Phaser.Math.Between(-35, 35),
+
+                375,
+
+                Phaser.Math.Between(3, 6),
+
+                Phaser.Math.Between(3, 6),
+
+                Phaser.Utils.Array.GetRandom([
+                    0xff6b50,
+                    0xd63b42,
+                    0xffc45d,
+                    0xa82239
+                ])
+            );
+
+            particle.setDepth(15);
+
+            this.tweens.add({
+                targets: particle,
+
+                x: particle.x +
+                    Phaser.Math.Between(-65, 65),
+
+                y: particle.y -
+                    Phaser.Math.Between(15, 60),
+
+                alpha: 0,
+
+                duration: 350,
+
+                ease: 'Quad.easeOut',
+
+                onComplete: () => {
+                    particle.destroy();
+                }
+            });
+        }
+    }
+
+    // =====================================
+    // ELIMINAR PROYECTILES
+    // =====================================
+
+    clearBossShots() {
+
+        if (!this.bossShots) {
+            return;
+        }
+
+        const shots = [
+            ...this.bossShots.getChildren()
+        ];
+
+        for (const shot of shots) {
+
+            if (shot.body) {
+                shot.body.enable = false;
+            }
+
+            if (shot.active) {
+                shot.destroy();
+            }
+        }
+    }
+
+    // =====================================
+    // DERROTA DEFINITIVA DEL JEFE
+    // =====================================
+
+    defeatBoss() {
+
+        if (this.bossDefeated) {
+            return;
+        }
+
+        this.bossActive = false;
+
+        this.bossDefeated = true;
+
+        this.bossHP = 0;
+
+        this.bossBody.body.setVelocity(
+            0,
+            0
+        );
+
+        this.bossBody.body.enable = false;
+
+        this.clearBossShots();
+
+        // Sprite de derrota.
+        this.bossVisual
+            .setPosition(
+                this.bossBody.x,
+                482
+            )
+            .setTexture(
+                'slime-king-defeated'
+            )
+            .setAlpha(1);
+
+        this.drawBossHealth();
+
+        this.bossHUD.setVisible(false);
+
+        // Abrir las puertas.
+        this.setBossGate(
+            this.bossEntry,
+            false
+        );
+
+        this.setBossGate(
+            this.bossExit,
+            false
+        );
+
+        // Recuperar la cámara normal.
+        this.cameras.main.startFollow(
+            this.player,
+            true,
+            0.08,
+            0.08
+        );
+
+        this.createBossDefeatParticles();
+
+        AudioManager.playSFX(
+            this,
+            'boss_defeat'
+        );
+
+        this.showMessage(
+            '¡EL REY DE LOS SLIMES HA SIDO DERROTADO!\n' +
+            'El cofre te espera.',
+            3000
+        );
+    }
+
+    // =====================================
+    // PARTÍCULAS DE DERROTA
+    // =====================================
+
+    createBossDefeatParticles() {
+
+        const colors = [
+            0xff6b50,
+            0xd63b42,
+            0xa82239,
+            0xffd166,
+            0xffe5a5
+        ];
+
+        for (let i = 0; i < 30; i++) {
+
+            const particle =
+                this.add.rectangle(
+                    this.bossBody.x +
+                        Phaser.Math.Between(-40, 40),
+
+                    440,
+
+                    Phaser.Math.Between(4, 8),
+
+                    Phaser.Math.Between(4, 8),
+
+                    Phaser.Utils.Array.GetRandom(
+                        colors
+                    )
+                );
+
+            particle.setDepth(15);
+
+            this.tweens.add({
+                targets: particle,
+
+                x: particle.x +
+                    Phaser.Math.Between(-110, 110),
+
+                y: particle.y -
+                    Phaser.Math.Between(25, 140),
+
+                alpha: 0,
+
+                scale: 0.3,
+
+                angle: Phaser.Math.Between(
+                    -180, 180
+                ),
+
+                duration: Phaser.Math.Between(
+                    450, 950
+                ),
+
+                ease: 'Quad.easeOut',
+
+                onComplete: () => {
+                    particle.destroy();
+                }
+            });
+        }
+
+        this.cameras.main.shake(
+            180,
+            0.003
+        );
+    }
+
+    // =====================================
+    // DETENER TODOS LOS ENEMIGOS
+    // =====================================
+
+    freezeCastleEnemies() {
+
+        this.clearBossShots();
+
+        if (this.bossBody?.body) {
+
+            this.bossBody.body.setVelocity(
+                0,
+                0
+            );
+
+            this.bossBody.body.enable = false;
+        }
+
+        for (const slime of this.slimes) {
+
+            if (slime.stopMovement) {
+
+                slime.stopMovement();
+
+            } else if (slime.body) {
+
+                slime.body.setVelocity(
+                    0,
+                    0
+                );
+
+                slime.body.setAllowGravity(false);
+
+                slime.anims.stop();
+            }
+        }
+    }
+
+    // =====================================
+    // 17. ACTUALIZACIÓN DEL NIVEL
     // =====================================
 
     update(time, delta) {
 
-        // Animación gráfica de la lava.
         this.updateLavaVisuals(delta);
+
+        // Detener las mecánicas durante
+        // la derrota o la victoria.
+        if (
+            this.isRestarting ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        // Bloquear controles durante
+        // toda la transición cinematográfica.
+        if (this.bossIntroPlaying) {
+
+            this.player.setVelocity(0, 0);
+
+            return;
+        }
+
+        // Movimiento normal.
+        this.player.update();
+
+        // Plataformas móviles.
+        this.updateMovingPlatforms(delta);
+
+        // Slimes normales.
+        for (const slime of this.slimes) {
+
+            slime.update();
+        }
+
+        // Checkpoints.
+        this.updateCheckpoint();
+
+        // Daño por lava.
+        this.checkLava();
+
+        // Caída fuera del escenario.
+        if (this.player.y > 620) {
+
+            this.damagePlayer(
+                null,
+                'fall'
+            );
+        }
 
         if (
             this.isRestarting ||
@@ -1627,51 +2748,41 @@ export class CastleScene extends Phaser.Scene {
             return;
         }
 
-        this.player.update();
+        // Actualizar el jefe con el mismo reloj
+        // utilizado por todos sus temporizadores.
+        this.updateBoss(this.time.now);
 
-        // Plataformas móviles.
-        this.updateMovingPlatforms(
-            delta
-        );
-
-        // Enemigos.
-        for (
-            const slime of this.slimes
+        if (
+            this.isRestarting ||
+            this.levelComplete ||
+            this.bossIntroPlaying
         ) {
-            slime.update();
+            return;
         }
 
-        // Puntos de control.
-        this.updateCheckpoint();
+        // =====================================
+        // CARTEL Y COFRE
+        // =====================================
 
-        // Lava.
-        this.checkLava();
-
-        // Caída fuera del escenario.
-        if (this.player.y > 620) {
-            this.damagePlayer(
-                null,
-                'fall'
-            );
-        }
-
-        // Carteles y cofre.
         if (
             Phaser.Input.Keyboard.JustDown(
                 this.interactKey
             )
         ) {
 
-            for (
-                const sign of this.signs
-            ) {
+            for (const sign of this.signs) {
+
                 if (
                     Math.abs(
                         this.player.x -
                         sign.x
                     ) < 90
                 ) {
-                    AudioManager.playSFX(this, 'sign_interact');
+
+                    AudioManager.playSFX(
+                        this,
+                        'sign_interact'
+                    );
 
                     this.showMessage(
                         sign.text
@@ -1687,6 +2798,7 @@ export class CastleScene extends Phaser.Scene {
                     this.chestX
                 ) < 110
             ) {
+
                 this.interactWithChest();
             }
         }

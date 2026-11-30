@@ -1,3 +1,4 @@
+
 import Phaser from 'phaser';
 import { Player } from '../entities/Player.js';
 import { CoinManager } from '../systems/CoinManager.js';
@@ -29,6 +30,46 @@ export class MountainScene extends Phaser.Scene {
         this.fallStartY = null;
         this.messageTimer = null;
         this.temporaryPlatforms = [];
+
+        // =====================================
+        // CONFIGURACIÓN DE NUEVAS MECÁNICAS
+        // =====================================
+
+        this.icePlatforms = [];
+
+        this.rocks = [];
+        this.rockWarning = null;
+        this.rockWarningTimer = null;
+        this.rockWait = 0;
+
+        this.icePlatforms = [];
+
+        this.rocks = [];
+        this.rockWarning = null;
+        this.rockWarningTimer = null;
+        this.rockWait = 0;
+
+        // Seguimiento del progreso entre plataformas.
+        this.lastRockPlatform = null;
+
+        // Configuración de rocas.
+        this.rockWaitTime = 1200;
+        this.rockWarningTime = 400;
+        this.rockRadius = 18;
+        this.rockSpeed = 480;
+
+        // Daño por caída.
+        this.maxFallDistance = 260;
+
+        // Movimiento sobre hielo.
+        this.iceAcceleration = 850;
+        this.iceDeceleration = 180;
+
+        // Bloqueo temporal sobre hielo.
+        this.iceLockDuration = 450;
+        this.iceLockUntil = 0;
+        this.iceLockedVelocity = 0;
+        this.wasOnIce = false;
 
         this.physics.world.setBounds(
             0,
@@ -76,6 +117,9 @@ export class MountainScene extends Phaser.Scene {
             if (this.isRestarting || this.levelComplete) {
                 return;
             }
+
+            // Eliminar las rocas pendientes.
+            this.clearRockHazards();
 
             // Conservar las monedas obtenidas
             // antes de abandonar voluntariamente.
@@ -246,23 +290,52 @@ export class MountainScene extends Phaser.Scene {
         // CAMINO PRINCIPAL
         // =====================================
 
-        // 12 plataformas del camino principal.
-        // Cada una está 130 px más arriba
+        // Se mantienen las 12 plataformas.
+        // Cada plataforma está 130 px más arriba
         // que la anterior.
+        //
+        // Se conserva completamente la distribución
+        // diseñada para la montaña.
+        //
+        // Los puntos de control mantienen
+        // exactamente sus posiciones originales.
 
         this.steps = [
+
+            // =====================================
+            // TRAMO 1: DESPRENDIMIENTO DE ROCAS
+            // =====================================
+
             { x: 220, y: 1730 },
-            { x: 350, y: 1600 },
-            { x: 480, y: 1470 },
+            { x: 480, y: 1600 },
+            { x: 300, y: 1470 },
+
+            // Primer punto de control.
             { x: 610, y: 1340 },
-            { x: 480, y: 1210 },
-            { x: 350, y: 1080 },
-            { x: 220, y: 950 },
+
+            // =====================================
+            // TRAMO 2: SUPERFICIES CONGELADAS
+            // =====================================
+
+            { x: 810, y: 1210 },
+            { x: 510, y: 1080 },
+            { x: 180, y: 950 },
+
+            // Segundo punto de control.
             { x: 350, y: 820 },
-            { x: 480, y: 690 },
-            { x: 610, y: 560 },
-            { x: 480, y: 430 },
+
+            // =====================================
+            // TRAMO 3: PLATAFORMAS FRÁGILES
+            // =====================================
+
+            // Saltos largos y cambios de dirección.
+            { x: 620, y: 690 },
+            { x: 830, y: 560 },
+            { x: 570, y: 430 },
+
+            // Tercer punto de control.
             { x: 350, y: 300 }
+
         ];
 
         this.steps.forEach((step, index) => {
@@ -270,6 +343,8 @@ export class MountainScene extends Phaser.Scene {
             const isRest = [3, 7, 11].includes(index);
 
             const isTemporary = [8, 9, 10].includes(index);
+
+            const isIce = [4, 5, 6].includes(index);
 
             const width = isRest ? 240 : 170;
 
@@ -281,6 +356,10 @@ export class MountainScene extends Phaser.Scene {
 
             if (isTemporary) {
                 color = 0xd49b48;
+            }
+
+            if (isIce) {
+                color = 0x65bfff;
             }
 
             // Seleccionar una sola textura
@@ -295,6 +374,10 @@ export class MountainScene extends Phaser.Scene {
                 textureKey = 'mountain-platform-fragile';
             }
 
+            if (isIce) {
+                textureKey = 'mountain-platform-ice';
+            }
+
             const object = platform(
                 step.x,
                 step.y,
@@ -303,6 +386,14 @@ export class MountainScene extends Phaser.Scene {
                 color,
                 textureKey
             );
+
+            // =====================================
+            // PLATAFORMAS CONGELADAS
+            // =====================================
+
+            if (isIce) {
+                this.icePlatforms.push(object);
+            }
 
             // =====================================
             // PLATAFORMAS TEMPORALES
@@ -324,28 +415,58 @@ export class MountainScene extends Phaser.Scene {
         // PLATAFORMAS OPCIONALES
         // =====================================
 
-        // 6 plataformas opcionales para explorar.
+        // Las rutas opcionales se distribuyen
+        // en diferentes lados de la montaña.
+        //
+        // El jugador tendrá que decidir por dónde
+        // subir, desviarse del camino principal
+        // y regresar para conseguir algunas monedas.
 
         const optionalPlatforms = [
-            { x: 110, y: 1600 },
-            { x: 120, y: 1470 },
 
-            { x: 650, y: 1080 },
-            { x: 760, y: 950 },
+            // =====================================
+            // RUTA OPCIONAL INFERIOR
+            // =====================================
 
-            { x: 180, y: 690 },
-            { x: 160, y: 560 }
+            { x: 140, y: 1600 },
+            { x: 640, y: 1470 },
+
+            // =====================================
+            // RUTA OPCIONAL INTERMEDIA
+            // =====================================
+
+            { x: 830, y: 1080 },
+            { x: 620, y: 950 },
+
+            // =====================================
+            // RUTA OPCIONAL SUPERIOR
+            // =====================================
+
+            { x: 120, y: 690 },
+            { x: 370, y: 560 }
+
         ];
 
         optionalPlatforms.forEach(step => {
-            platform(
+
+            const isIce =
+                step.y === 1080 ||
+                step.y === 950;
+
+            const object = platform(
                 step.x,
                 step.y,
                 150,
                 24,
-                0x739b77,
-                'mountain-platform'
+                isIce ? 0x65bfff : 0x739b77,
+                isIce
+                    ? 'mountain-platform-ice'
+                    : 'mountain-platform'
             );
+
+            if (isIce) {
+                this.icePlatforms.push(object);
+            }
         });
 
         // =====================================
@@ -396,20 +517,58 @@ export class MountainScene extends Phaser.Scene {
             this.player
         );
 
-        const positions = [
-            // Camino principal.
-            [220, 1685],
-            [480, 1425],
-            [610, 1295],
-            [350, 775],
-            [350, 255],
+        // EXACTAMENTE 10 MONEDAS.
+        //
+        // Se distribuyen entre el camino principal
+        // y las rutas opcionales.
+        //
+        // Algunas monedas se encuentran cerca
+        // de los extremos de las plataformas.
 
-            // Caminos opcionales.
-            [110, 1555],
-            [120, 1425],
-            [650, 1035],
-            [760, 905],
-            [160, 515]
+        const positions = [
+
+            // =====================================
+            // TRAMO 1: RUTAS INFERIORES
+            // =====================================
+
+            // Moneda 1: extremo izquierdo.
+            [100, 1555],
+
+            // Moneda 2: ruta alternativa derecha.
+            [680, 1425],
+
+            // Moneda 3: primer punto de control.
+            [565, 1295],
+
+            // =====================================
+            // TRAMO 2: RUTAS INTERMEDIAS
+            // =====================================
+
+            // Moneda 4: extremo derecho.
+            [875, 1035],
+
+            // Moneda 5: plataforma alternativa.
+            [665, 905],
+
+            // Moneda 6: segundo punto de control.
+            [395, 775],
+
+            // =====================================
+            // TRAMO 3: RUTAS SUPERIORES
+            // =====================================
+
+            // Moneda 7: extremo izquierdo.
+            [80, 645],
+
+            // Moneda 8: plataforma alternativa.
+            [415, 515],
+
+            // Moneda 9: plataforma frágil derecha.
+            [875, 515],
+
+            // Moneda 10: último punto de control.
+            [300, 255]
+
         ];
 
         positions.forEach(([x, y], index) => {
@@ -434,7 +593,8 @@ export class MountainScene extends Phaser.Scene {
                 text:
                     'Toda buena defensa necesita pruebas.\n' +
                     'Presiona SALTAR otra vez en el aire ' +
-                    'para realizar un doble salto.'
+                    'para realizar un doble salto.\n' +
+                    '¡No te detengas! Pueden caer rocas.'
             },
             {
                 x: 350,
@@ -668,6 +828,597 @@ export class MountainScene extends Phaser.Scene {
     }
 
     // =====================================
+    // DESPRENDIMIENTO DE ROCAS
+    // =====================================
+
+    
+updateRockHazards(delta) {
+
+    const body = this.player.body;
+
+    if (
+        this.checkpoint.y <= 1280 ||
+        this.isRestarting ||
+        this.levelComplete
+    ) {
+        this.clearRockHazards();
+        return;
+    }
+
+    if (!body || !body.enable) {
+        return;
+    }
+
+    // Eliminar rocas fuera del escenario.
+    for (let i = this.rocks.length - 1; i >= 0; i--) {
+
+        const rock = this.rocks[i];
+
+        if (
+            !rock.active ||
+            rock.y > this.worldHeight + 80
+        ) {
+            this.removeRock(rock);
+        }
+    }
+
+    if (this.isInvulnerable) {
+        this.rockWait = 0;
+        this.lastRockPlatform = null;
+        return;
+    }
+
+    const grounded =
+        body.blocked.down ||
+        body.touching.down;
+
+    // Detectar sobre qué plataforma está Juan.
+    if (grounded && body.velocity.y >= 0) {
+
+        const currentPlatform =
+            this.platforms.getChildren().find(platform => {
+
+                if (!platform.body || !platform.body.enable) {
+                    return false;
+                }
+
+                const closeY = Math.abs(
+                    body.bottom - platform.body.top
+                ) < 8;
+
+                const overlapX =
+                    body.right > platform.body.left &&
+                    body.left < platform.body.right;
+
+                return closeY && overlapX;
+            });
+
+        // Reiniciar el contador únicamente
+        // cuando llega a una plataforma diferente.
+        if (
+            currentPlatform &&
+            currentPlatform !== this.lastRockPlatform
+        ) {
+            this.lastRockPlatform = currentPlatform;
+            this.rockWait = 0;
+        }
+    }
+
+    // No reiniciar el contador al saltar.
+    // Saltar sobre la misma plataforma
+    // también provocará desprendimientos.
+
+    if (this.rockWarningTimer) {
+        return;
+    }
+
+    this.rockWait += delta;
+
+    if (this.rockWait >= this.rockWaitTime) {
+
+        this.rockWait = 0;
+
+        this.warnRockFall();
+    }
+}
+
+
+    // =====================================
+    // ADVERTENCIA DE CAÍDA DE ROCA
+    // =====================================
+
+    warnRockFall() {
+
+        // Guardar la posición actual del jugador.
+        // La roca no seguirá sus movimientos.
+        const targetX = Phaser.Math.Clamp(
+            this.player.x,
+            25,
+            this.worldWidth - 25
+        );
+
+        const spawnY = Math.max(
+            20,
+            this.player.y - 250
+        );
+
+        // Crear una advertencia visual.
+        const warning = this.add.container(
+            targetX,
+            this.player.y - 75
+        );
+
+        warning.setDepth(20);
+
+        // Fondo circular rojo.
+        const background = this.add.circle(
+            0,
+            0,
+            16,
+            0x8b2424,
+            0.95
+        );
+
+        background.setStrokeStyle(
+            2,
+            0xffd166
+        );
+
+        // Signo de advertencia.
+        const symbol = this.add.text(
+            0,
+            0,
+            '!',
+            {
+                fontFamily: 'Pixelify Sans, monospace',
+                fontSize: '26px',
+                fontStyle: 'bold',
+                color: '#ffffff'
+            }
+        ).setOrigin(0.5);
+
+        warning.add([
+            background,
+            symbol
+        ]);
+
+        this.rockWarning = warning;
+
+        // Parpadeo de advertencia.
+        this.tweens.add({
+            targets: warning,
+            alpha: 0.3,
+            duration: 100,
+            yoyo: true,
+            repeat: 2
+        });
+
+        // =====================================
+        // PARTÍCULAS DE ADVERTENCIA
+        // =====================================
+
+        for (let i = 0; i < 6; i++) {
+
+            const particle = this.add.rectangle(
+                targetX + Phaser.Math.Between(-20, 20),
+                spawnY,
+                5,
+                5,
+                0x929292
+            );
+
+            particle.setDepth(12);
+
+            this.tweens.add({
+                targets: particle,
+
+                y: particle.y + 70,
+
+                x: particle.x +
+                    Phaser.Math.Between(-15, 15),
+
+                alpha: 0,
+
+                duration: 500,
+
+                onComplete: () => {
+                    particle.destroy();
+                }
+            });
+        }
+
+        // =====================================
+        // LANZAR LA ROCA
+        // =====================================
+
+        this.rockWarningTimer = this.time.delayedCall(
+            this.rockWarningTime,
+            () => {
+
+                this.rockWarningTimer = null;
+
+                this.tweens.killTweensOf(warning);
+
+                warning.destroy();
+
+                this.rockWarning = null;
+
+                if (
+                    this.checkpoint.y <= 1280 ||
+                    this.isRestarting ||
+                    this.levelComplete ||
+                    this.isInvulnerable
+                ) {
+                    return;
+                }
+
+                this.spawnFallingRock(
+                    targetX,
+                    spawnY
+                );
+            }
+        );
+    }
+
+ 
+// =====================================
+// CREAR ROCA QUE CAE
+// =====================================
+
+    spawnFallingRock(x, y) {
+
+        // Crear la roca utilizando su textura.
+        const rock = this.physics.add.image(
+            x,
+            y,
+            'mountain-rock'
+        );
+
+        // Mantener el tamaño de la roca original.
+        const diameter = this.rockRadius * 2;
+
+        rock.setDisplaySize(
+            diameter,
+            diameter
+        );
+
+        rock.setDepth(8);
+
+        // Mantener la colisión circular,
+        // considerando la escala de la imagen.
+        const radius =
+            rock.width / 2;
+
+        rock.body.setCircle(
+            radius,
+            0,
+            (rock.height - radius * 2) / 2
+        );
+
+        // Mantener la velocidad de caída original.
+        rock.body.setAllowGravity(false);
+
+        rock.body.setVelocity(
+            0,
+            this.rockSpeed
+        );
+
+        rock.body.setCollideWorldBounds(false);
+
+        this.rocks.push(rock);
+
+        // Detectar el impacto contra Juan.
+        rock.overlapCollider = this.physics.add.overlap(
+            this.player,
+            rock,
+            (player, fallingRock) => {
+
+                if (
+                    !fallingRock.active ||
+                    this.isInvulnerable ||
+                    this.isRestarting ||
+                    this.levelComplete ||
+                    this.checkpoint.y <= 1280
+                ) {
+                    return;
+                }
+
+                // Eliminar la roca después del impacto.
+                this.removeRock(fallingRock);
+
+                // Perder una vida.
+                this.damagePlayer();
+            }
+        );
+    }
+
+
+    // =====================================
+    // ELIMINAR UNA ROCA
+    // =====================================
+
+    removeRock(rock) {
+
+        if (!rock) {
+            return;
+        }
+
+        const index = this.rocks.indexOf(rock);
+
+        if (index !== -1) {
+            this.rocks.splice(index, 1);
+        }
+
+        // Eliminar también su detector de colisión.
+        if (rock.overlapCollider) {
+
+            rock.overlapCollider.destroy();
+
+            rock.overlapCollider = null;
+        }
+
+        if (rock.active) {
+            rock.destroy();
+        }
+    }
+
+    // =====================================
+    // ELIMINAR TODAS LAS ROCAS
+    // =====================================
+
+    clearRockHazards() {
+
+        this.rockWait = 0;
+
+        // Cancelar cualquier roca pendiente.
+        if (this.rockWarningTimer) {
+
+            this.rockWarningTimer.remove(false);
+
+            this.rockWarningTimer = null;
+        }
+
+        // Eliminar advertencias visibles.
+        if (this.rockWarning) {
+
+            this.tweens.killTweensOf(
+                this.rockWarning
+            );
+
+            this.rockWarning.destroy();
+
+            this.rockWarning = null;
+        }
+
+        // Eliminar todas las rocas activas.
+        for (const rock of [...this.rocks]) {
+
+            this.removeRock(rock);
+        }
+
+        this.rocks = [];
+    }
+
+    // =====================================
+    // DETECTAR SUPERFICIE CONGELADA
+    // =====================================
+
+    isOnIce() {
+
+        const body = this.player.body;
+
+        if (!body || !body.enable) {
+            return false;
+        }
+
+        const grounded =
+            body.blocked.down ||
+            body.touching.down;
+
+        if (!grounded) {
+            return false;
+        }
+
+        for (const platform of this.icePlatforms) {
+
+            if (
+                !platform.body ||
+                !platform.body.enable
+            ) {
+                continue;
+            }
+
+            // Comprobar que los pies de Juan
+            // se encuentran sobre la plataforma.
+            const closeY = Math.abs(
+                body.bottom - platform.body.top
+            ) < 6;
+
+            const overlapX =
+                body.right > platform.body.left &&
+                body.left < platform.body.right;
+
+            if (closeY && overlapX) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // =====================================
+    // MOVIMIENTO SOBRE HIELO
+    // =====================================
+
+   
+    updateMountainPlayer(delta) {
+
+        const body = this.player.body;
+
+        if (
+            !body ||
+            !body.enable ||
+            this.player.isDead ||
+            this.player.isVictorious
+        ) {
+            return;
+        }
+
+        const previousVelocityX = body.velocity.x;
+
+        const onIce = this.isOnIce();
+
+        // =====================================
+        // DETECTAR ATERRIZAJE SOBRE HIELO
+        // =====================================
+
+        if (onIce && !this.wasOnIce) {
+
+            // Bloquear temporalmente los controles.
+            this.iceLockUntil =
+                this.time.now + this.iceLockDuration;
+
+            // Conservar la dirección del aterrizaje.
+            let direction = Math.sign(previousVelocityX);
+
+            // Si aterriza sin movimiento horizontal,
+            // utilizar la dirección hacia la que mira.
+            if (direction === 0) {
+                direction = this.player.flipX ? -1 : 1;
+            }
+
+            // Velocidad del deslizamiento forzado.
+            this.iceLockedVelocity =
+                direction * Math.max(
+                    Math.abs(previousVelocityX),
+                    160
+                );
+        }
+
+        this.wasOnIce = onIce;
+
+        // =====================================
+        // PÉRDIDA TEMPORAL DEL CONTROL
+        // =====================================
+
+        if (this.time.now < this.iceLockUntil) {
+
+            // Juan no puede cambiar de dirección,
+            // frenar ni saltar durante este periodo.
+            this.player.setVelocityX(
+                this.iceLockedVelocity
+            );
+
+            this.player.setFlipX(
+                this.iceLockedVelocity < 0
+            );
+
+            const grounded =
+                body.blocked.down ||
+                body.touching.down;
+
+            if (grounded) {
+                this.player.jumpsUsed = 0;
+            }
+
+            // Consumir pulsaciones de salto para
+            // evitar saltos pendientes al desbloquear.
+            Phaser.Input.Keyboard.JustDown(
+                this.player.cursors.space
+            );
+
+            Phaser.Input.Keyboard.JustDown(
+                this.player.cursors.up
+            );
+
+            Phaser.Input.Keyboard.JustDown(
+                this.player.keys.jump
+            );
+
+            this.player.updateAnimation(grounded);
+
+            return;
+        }
+
+        // =====================================
+        // MOVIMIENTO NORMAL
+        // =====================================
+
+        this.player.update();
+
+        if (!onIce) {
+            return;
+        }
+
+        // =====================================
+        // MOVIMIENTO RESBALADIZO
+        // =====================================
+
+        const left =
+            this.player.cursors.left.isDown ||
+            this.player.keys.left.isDown;
+
+        const right =
+            this.player.cursors.right.isDown ||
+            this.player.keys.right.isDown;
+
+        let targetVelocity = 0;
+
+        if (left && !right) {
+
+            targetVelocity = -this.player.speed;
+
+        } else if (right && !left) {
+
+            targetVelocity = this.player.speed;
+        }
+
+        const seconds = Math.min(delta, 50) / 1000;
+
+        const acceleration =
+            targetVelocity === 0
+                ? this.iceDeceleration
+                : this.iceAcceleration;
+
+        const difference =
+            targetVelocity - previousVelocityX;
+
+        const maxChange =
+            acceleration * seconds;
+
+        let newVelocity =
+            previousVelocityX +
+            Phaser.Math.Clamp(
+                difference,
+                -maxChange,
+                maxChange
+            );
+
+        if (
+            targetVelocity === 0 &&
+            Math.abs(newVelocity) < 5
+        ) {
+            newVelocity = 0;
+        }
+
+        this.player.setVelocityX(newVelocity);
+
+        if (Math.abs(newVelocity) > 5) {
+
+            this.player.setFlipX(
+                newVelocity < 0
+            );
+        }
+
+        const grounded =
+            body.blocked.down ||
+            body.touching.down;
+
+        this.player.updateAnimation(grounded);
+    }
+
+
+    // =====================================
     // DETECCIÓN DE PLATAFORMAS TEMPORALES
     // =====================================
 
@@ -743,7 +1494,11 @@ export class MountainScene extends Phaser.Scene {
                 // el cuerpo físico.
                 temp.object.visual.setVisible(false);
                 temp.object.body.enable = false;
-                AudioManager.playSFX(this, 'platform_break');
+
+                AudioManager.playSFX(
+                    this,
+                    'platform_break'
+                );
 
                 // Reaparece después de tres segundos.
                 temp.timer = this.time.delayedCall(
@@ -808,17 +1563,58 @@ export class MountainScene extends Phaser.Scene {
                 closeY &&
                 point.spawnY < this.checkpoint.y
             ) {
+
                 this.checkpoint = {
                     x: point.x,
                     y: point.spawnY
                 };
 
-                AudioManager.playSFX(this, 'checkpoint');
-
-                this.showMessage(
-                    '¡Punto de control alcanzado!',
-                    1300
+                AudioManager.playSFX(
+                    this,
+                    'checkpoint'
                 );
+
+                // =====================================
+                // PRIMER CHECKPOINT
+                // =====================================
+
+                if (point.spawnY === 1280) {
+
+                    // Terminar definitivamente
+                    // el desprendimiento de rocas.
+                    this.clearRockHazards();
+
+                    this.showMessage(
+                        '¡Punto de control alcanzado!\n' +
+                        'Cuidado con las plataformas azules. ' +
+                        '¡Son resbaladizas!',
+                        3000
+                    );
+
+                // =====================================
+                // SEGUNDO CHECKPOINT
+                // =====================================
+
+                } else if (point.spawnY === 760) {
+
+                    this.showMessage(
+                        '¡Punto de control alcanzado!\n' +
+                        'Las plataformas agrietadas ' +
+                        'desaparecen. ¡No te detengas!',
+                        3000
+                    );
+
+                // =====================================
+                // TERCER CHECKPOINT
+                // =====================================
+
+                } else {
+
+                    this.showMessage(
+                        '¡Punto de control alcanzado!',
+                        1300
+                    );
+                }
             }
         }
     }
@@ -828,49 +1624,81 @@ export class MountainScene extends Phaser.Scene {
     // =====================================
 
     updateFallDamage() {
+
         const body = this.player.body;
 
         if (!body || !body.enable) {
-            return;
+            return false;
+        }
+
+        // No acumular daño durante la
+        // invulnerabilidad posterior al respawn.
+        if (this.isInvulnerable) {
+
+            this.fallStartY = null;
+
+            return false;
         }
 
         const grounded =
             body.blocked.down ||
             body.touching.down;
 
-        // Al comenzar a descender, guardar
-        // la altura desde donde empezó la caída.
+        // Medir la altura utilizando los pies
+        // del cuerpo físico de Juan.
+        const currentY = body.bottom;
 
-        if (body.velocity.y > 0 && !grounded) {
+        // Registrar el punto más alto alcanzado
+        // durante el salto o la caída.
+        if (!grounded) {
 
-            if (this.fallStartY === null) {
-                this.fallStartY = this.player.y;
-            }
-
-            const distance =
-                this.player.y - this.fallStartY;
-
-            // Caída de más de 330 píxeles.
-            if (distance > 330) {
-                this.fallStartY = null;
-                this.damagePlayer();
-                return;
+            if (
+                this.fallStartY === null ||
+                currentY < this.fallStartY
+            ) {
+                this.fallStartY = currentY;
             }
         }
 
-        // Reiniciar medición al aterrizar
-        // o comenzar un nuevo ascenso.
+        // Comprobar la distancia de caída,
+        // incluso en el fotograma del aterrizaje.
+        if (this.fallStartY !== null) {
 
-        if (grounded || body.velocity.y < 0) {
+            const distance =
+                currentY - this.fallStartY;
+
+            // Dos plataformas equivalen a 260 px.
+            // La pequeña tolerancia de 2 px evita
+            // errores de redondeo en la física.
+            if (
+                distance >=
+                this.maxFallDistance - 2
+            ) {
+
+                this.fallStartY = null;
+
+                this.damagePlayer();
+
+                return true;
+            }
+        }
+
+        // Reiniciar medición al aterrizar.
+        if (grounded) {
+
             this.fallStartY = null;
         }
 
         // Protección adicional al caer por
         // debajo de la zona de juego.
-
         if (this.player.y > 1880) {
+
             this.damagePlayer();
+
+            return true;
         }
+
+        return false;
     }
 
     // =====================================
@@ -878,6 +1706,7 @@ export class MountainScene extends Phaser.Scene {
     // =====================================
 
     damagePlayer() {
+
         if (
             this.isInvulnerable ||
             this.isRestarting ||
@@ -889,11 +1718,29 @@ export class MountainScene extends Phaser.Scene {
         this.isInvulnerable = true;
         this.fallStartY = null;
 
+        // Reiniciar el seguimiento de plataformas.
+        this.lastRockPlatform = null;
+        this.rockWait = 0;
+
+        // Recuperar los controles al reaparecer.
+        this.iceLockUntil = 0;
+        this.iceLockedVelocity = 0;
+        this.wasOnIce = false;
+
+        // Eliminar las rocas existentes
+        // y cancelar las advertencias pendientes.
+        this.clearRockHazards();
+
         const lives = GameState.loseLife();
 
         this.events.emit('livesChanged');
 
+        // =====================================
+        // DERROTA COMPLETA
+        // =====================================
+
         if (lives <= 0) {
+
             this.isRestarting = true;
 
             // Colocar a Juan sobre la plataforma segura.
@@ -902,7 +1749,7 @@ export class MountainScene extends Phaser.Scene {
                     ? 1773
                     : this.checkpoint.y + 16;
 
-            this.player.setPosition(
+            this.player.body.reset(
                 this.checkpoint.x,
                 deathY
             );
@@ -913,35 +1760,59 @@ export class MountainScene extends Phaser.Scene {
             );
 
             this.player.playDeath();
-            AudioManager.playSFX(this, 'game_over');
+
+            AudioManager.playSFX(
+                this,
+                'game_over'
+            );
 
             this.showMessage(
                 'CASO ARCHIVADO\nReintentando la montaña...',
                 1500
             );
 
-            this.time.delayedCall(1500, () => {
-                GameState.restartLevel();
-                this.scene.restart();
-            });
+            this.time.delayedCall(
+                1500,
+                () => {
+
+                    GameState.restartLevel();
+
+                    this.scene.restart();
+                }
+            );
 
             return;
         }
 
+        // =====================================
+        // REAPARICIÓN EN EL CHECKPOINT
+        // =====================================
+
         // Regresar a la última plataforma segura.
-        this.player.setPosition(
+        // Reiniciar también el cuerpo físico para
+        // evitar conservar posiciones anteriores.
+        this.player.body.reset(
             this.checkpoint.x,
             this.checkpoint.y
         );
 
         this.player.setVelocity(0, 0);
+
         this.player.jumpsUsed = 0;
         this.player.wasGrounded = false;
 
+        // Reiniciar la medición de caída.
+        this.fallStartY = null;
+
         // Mostrar postura de daño.
         this.player.playHurt();
-        AudioManager.playSFX(this, 'hurt');
 
+        AudioManager.playSFX(
+            this,
+            'hurt'
+        );
+
+        // Invulnerabilidad temporal.
         this.tweens.add({
             targets: this.player,
             alpha: 0.3,
@@ -950,8 +1821,12 @@ export class MountainScene extends Phaser.Scene {
             repeat: 7,
 
             onComplete: () => {
+
                 this.player.setAlpha(1);
+
                 this.isInvulnerable = false;
+
+                this.fallStartY = null;
             }
         });
     }
@@ -961,17 +1836,25 @@ export class MountainScene extends Phaser.Scene {
     // =====================================
 
     completeMountain() {
+
         if (this.levelComplete) {
             return;
         }
 
         this.levelComplete = true;
 
+        // Eliminar las rocas restantes.
+        this.clearRockHazards();
+
         GameState.completeLevel();
 
         // Celebración de Juan.
         this.player.playVictory();
-        AudioManager.playSFX(this, 'level_complete');
+
+        AudioManager.playSFX(
+            this,
+            'level_complete'
+        );
 
         this.showMessage(
             '¡MONTAÑA SUPERADA!\n' +
@@ -980,34 +1863,67 @@ export class MountainScene extends Phaser.Scene {
             2000
         );
 
-        this.time.delayedCall(2000, () => {
+        this.time.delayedCall(
+            2000,
+            () => {
 
-            this.cameras.main.fadeOut(500, 0, 0, 0);
+                this.cameras.main.fadeOut(
+                    500,
+                    0,
+                    0,
+                    0
+                );
 
-            this.cameras.main.once(
-                Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
-                () => {
-                    AudioManager.stopMusic();
-                    this.scene.start('CastleScene');
-                }
-            );
-        });
+                this.cameras.main.once(
+                    Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+                    () => {
+
+                        AudioManager.stopMusic();
+
+                        this.scene.start('CastleScene');
+                    }
+                );
+            }
+        );
     }
 
     // =====================================
     // ACTUALIZACIÓN DEL NIVEL
     // =====================================
 
-    update() {
+    update(time, delta) {
+
         if (this.isRestarting || this.levelComplete) {
             return;
         }
 
-        this.player.update();
+        // Comprobar el daño por caída antes
+        // de procesar un nuevo salto.
+        const receivedFallDamage =
+            this.updateFallDamage();
 
+        // Evitar procesar controles durante
+        // el mismo fotograma de la reaparición.
+        if (
+            receivedFallDamage ||
+            this.isRestarting ||
+            this.levelComplete
+        ) {
+            return;
+        }
+
+        // Actualizar el jugador incluyendo
+        // el movimiento sobre hielo.
+        this.updateMountainPlayer(delta);
+
+        // Actualizar plataformas frágiles.
         this.updateTemporaryPlatforms();
+
+        // Comprobar los puntos de control.
         this.updateCheckpoint();
-        this.updateFallDamage();
+
+        // Actualizar el desprendimiento de rocas.
+        this.updateRockHazards(delta);
 
         if (
             this.isRestarting ||
@@ -1016,7 +1932,9 @@ export class MountainScene extends Phaser.Scene {
             return;
         }
 
-        // Interactuar con carteles y salida.
+        // =====================================
+        // INTERACCIÓN CON CARTELES Y SALIDA
+        // =====================================
 
         if (Phaser.Input.Keyboard.JustDown(
             this.interactKey
@@ -1032,7 +1950,10 @@ export class MountainScene extends Phaser.Scene {
 
                 if (closeX && closeY) {
 
-                    AudioManager.playSFX(this, 'sign_interact');
+                    AudioManager.playSFX(
+                        this,
+                        'sign_interact'
+                    );
 
                     this.showMessage(
                         sign.text,
@@ -1045,12 +1966,17 @@ export class MountainScene extends Phaser.Scene {
             }
 
             const nearExitX =
-                Math.abs(this.player.x - this.exitX) < 100;
+                Math.abs(
+                    this.player.x - this.exitX
+                ) < 100;
 
             const nearExitY =
-                Math.abs(this.player.y - this.exitY) < 110;
+                Math.abs(
+                    this.player.y - this.exitY
+                ) < 110;
 
             if (nearExitX && nearExitY) {
+
                 this.completeMountain();
             }
         }

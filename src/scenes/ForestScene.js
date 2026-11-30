@@ -72,8 +72,6 @@ export class ForestScene extends Phaser.Scene {
 
             this.scene.start('LevelSelectScene');
         });
-
-
     }
 
     createBackground() {
@@ -211,35 +209,87 @@ export class ForestScene extends Phaser.Scene {
         // TERRENO PRINCIPAL
         // =====================================
 
-        ground(425, 510, 850, 60);
-        ground(1325, 510, 750, 60);
-        ground(2300, 510, 1000, 60);
+        // Cuatro tramos de terreno separados
+        // por tres precipicios.
+        // Los puntos de reaparición se mantienen
+        // sobre terreno firme.
+
+        ground(330, 510, 660, 60);
+        ground(1225, 510, 650, 60);
+        ground(2010, 510, 420, 60);
+        ground(2620, 510, 360, 60);
 
         // =====================================
-        // TRONCOS CAÍDOS
+        // ZONA 1: ASCENSO EN ZIGZAG
         // =====================================
 
-        log(390, 460, 90, 40);
-        log(1140, 460, 90, 40, true);
-        log(1480, 460, 90, 40);
-        log(2210, 460, 90, 40, true);
+        // El jugador avanza hacia el tronco,
+        // sube y regresa hacia la izquierda
+        // para alcanzar las plataformas altas.
+
+        log(555, 460, 90, 40);
+
+        woodenPlatform(430, 375, 120, 20);
+        woodenPlatform(285, 300, 110, 20);
+        woodenPlatform(445, 225, 140, 20);
 
         // =====================================
-        // PLATAFORMAS SUPERIORES
+        // PRIMER PRECIPICIO
         // =====================================
 
-        woodenPlatform(535, 365, 130, 20);
-        woodenPlatform(1110, 365, 130, 20);
-        woodenPlatform(2040, 365, 130, 20);
+        // Plataformas estrechas que requieren
+        // saltos consecutivos de precisión.
+
+        woodenPlatform(720, 415, 80, 20);
+        woodenPlatform(850, 400, 76, 20);
 
         // =====================================
-        // PLATAFORMAS DE APOYO
+        // ZONA 2: ESCALERA INVERTIDA
         // =====================================
 
-        woodenPlatform(800, 405, 90, 20);
-        woodenPlatform(980, 405, 90, 20);
-        woodenPlatform(1650, 405, 90, 20);
-        woodenPlatform(1840, 405, 90, 20);
+        // Para alcanzar las monedas superiores
+        // el jugador debe avanzar hasta el tronco
+        // y después regresar hacia la izquierda.
+
+        log(1470, 460, 90, 40, true);
+
+        woodenPlatform(1330, 375, 120, 20);
+        woodenPlatform(1160, 300, 160, 20);
+        woodenPlatform(990, 225, 120, 20);
+
+        // =====================================
+        // SEGUNDO PRECIPICIO
+        // =====================================
+
+        woodenPlatform(1615, 420, 76, 20);
+        woodenPlatform(1750, 385, 80, 20);
+
+        // =====================================
+        // ZONA 3: OBSTÁCULOS INFERIORES
+        // =====================================
+
+        log(2050, 460, 85, 40);
+
+        // =====================================
+        // TERCER PRECIPICIO
+        // =====================================
+
+        woodenPlatform(2285, 415, 76, 20);
+        woodenPlatform(2405, 395, 80, 20);
+
+        // =====================================
+        // ZONA 4: ASCENSO FINAL INVERTIDO
+        // =====================================
+
+        // El jugador debe avanzar hacia el último
+        // tramo del bosque y subir en dirección
+        // contraria a la salida.
+
+        log(2590, 460, 85, 40, true);
+
+        woodenPlatform(2490, 375, 110, 20);
+        woodenPlatform(2320, 300, 160, 20);
+        woodenPlatform(2150, 225, 120, 20);
     }
 
     createPlayer() {
@@ -258,17 +308,50 @@ export class ForestScene extends Phaser.Scene {
 
         // El primer cartel aparece antes de todas las monedas.
         // Las monedas están repartidas entre rutas altas y bajas.
+        // Algunas requieren retroceder para poder alcanzarlas.
+
         const positions = [
-            [310, 430],
-            [535, 320],
-            [665, 440],
-            [800, 360],
-            [1110, 320],
-            [1480, 410],
-            [1650, 360],
-            [2040, 320],
-            [2370, 440],
-            [2590, 430]
+
+            // =====================================
+            // ZONA 1: ASCENSO EN ZIGZAG
+            // =====================================
+
+            [285, 255],
+            [445, 180],
+            [625, 445],
+
+            // =====================================
+            // PRIMER PRECIPICIO
+            // =====================================
+
+            [850, 355],
+
+            // =====================================
+            // ZONA 2: ESCALERA INVERTIDA
+            // =====================================
+
+            [1160, 255],
+            [990, 180],
+
+            // =====================================
+            // SEGUNDO PRECIPICIO
+            // =====================================
+
+            [1750, 340],
+
+            // =====================================
+            // ZONA 3: OBSTÁCULOS INFERIORES
+            // =====================================
+
+            [2180, 445],
+
+            // =====================================
+            // ZONA 4: ASCENSO FINAL INVERTIDO
+            // =====================================
+
+            [2320, 255],
+            [2150, 180]
+
         ];
 
         positions.forEach(([x, y], index) => {
@@ -283,9 +366,13 @@ export class ForestScene extends Phaser.Scene {
     createEnemies() {
         this.slimes = [];
 
-        const createSlime = (x, left, right) => {
+        // Se recibe la coordenada Y para permitir
+        // colocar slimes tanto en el suelo
+        // como sobre las plataformas elevadas.
+
+        const createSlime = (x, y, left, right) => {
             const slime = new Slime(
-                this, x, 440, left, right
+                this, x, y, left, right
             );
 
             this.physics.add.collider(
@@ -296,18 +383,152 @@ export class ForestScene extends Phaser.Scene {
                 this.player,
                 slime,
                 (player, enemy) => {
-                    this.damagePlayer(enemy);
+                    this.handleSlimeContact(player, enemy);
                 }
             );
 
             this.slimes.push(slime);
         };
 
-        // Primer slime: zona de riesgo inferior.
-        createSlime(665, 590, 750);
+        // =====================================
+        // SLIMES TERRESTRES
+        // =====================================
 
-        // Segundo slime: tramo final.
-        createSlime(2370, 2290, 2490);
+        // Slime 1: primera zona del bosque.
+        createSlime(380, 440, 275, 480);
+
+        // Slime 2: segundo tramo del terreno.
+        createSlime(1170, 440, 1100, 1280);
+
+        // Slime 3: cerca del tercer precipicio.
+        createSlime(2120, 440, 2108, 2180);
+
+        // Slime 4: último tramo del bosque.
+        createSlime(2500, 440, 2470, 2520);
+
+        // =====================================
+        // SLIMES SOBRE PLATAFORMAS
+        // =====================================
+
+        // Slime 5: protege la moneda
+        // de la segunda ruta elevada.
+
+        createSlime(1160, 250, 1115, 1205);
+
+        // Slime 6: protege la moneda
+        // de la plataforma sobre el precipicio.
+
+        createSlime(2320, 250, 2275, 2365);
+    }
+
+    // =====================================
+    // DETECTAR CONTACTO CON LOS SLIMES
+    // =====================================
+
+    handleSlimeContact(player, enemy) {
+
+        if (
+            this.isRestarting ||
+            this.levelComplete ||
+            enemy.isDefeated ||
+            enemy.isStopped ||
+            !player.body ||
+            !enemy.body ||
+            !player.body.enable ||
+            !enemy.body.enable
+        ) {
+            return;
+        }
+
+        const playerBody = player.body;
+        const enemyBody = enemy.body;
+
+        // Juan debe estar descendiendo.
+        const isFalling =
+            playerBody.velocity.y > 0;
+
+        // Posición inferior de Juan en el paso
+        // físico anterior.
+        const previousPlayerBottom =
+            playerBody.prev.y + playerBody.height;
+
+        // Posición superior anterior del slime.
+        const previousEnemyTop =
+            enemyBody.prev.y;
+
+        // Tolerancia pequeña para detectar el impacto.
+        const tolerance = 6;
+
+        // Los pies de Juan deben venir desde arriba.
+        const wasAbove =
+            previousPlayerBottom <=
+            previousEnemyTop + tolerance;
+
+        // Comprobar que los pies alcanzaron al slime.
+        const reachedEnemy =
+            playerBody.bottom >= enemyBody.top;
+
+        // Comprobar que Juan se encuentra sobre el slime.
+        const horizontalOverlap =
+            Math.min(
+                playerBody.right,
+                enemyBody.right
+            ) -
+            Math.max(
+                playerBody.left,
+                enemyBody.left
+            );
+
+        const isAboveEnemy =
+            playerBody.center.y < enemyBody.center.y;
+
+        // =====================================
+        // IMPACTO DESDE ARRIBA
+        // =====================================
+
+        if (
+            isFalling &&
+            wasAbove &&
+            reachedEnemy &&
+            horizontalOverlap >= 8 &&
+            isAboveEnemy
+        ) {
+
+            // Derrotar al slime.
+            enemy.defeat();
+
+            // Pequeño rebote automático de Juan.
+            player.setVelocityY(-320);
+
+            // Mantener el estado de salto.
+            player.jumpsUsed = 1;
+
+            // Mostrar la apariencia de salto.
+            player.anims.stop();
+            player.setTexture('juan-jump');
+
+            return;
+        }
+
+        // =====================================
+        // CONTACTO LATERAL O INFERIOR
+        // =====================================
+
+        this.damagePlayer(enemy);
+    }
+
+    // =====================================
+    // DETENER TODOS LOS ENEMIGOS
+    // =====================================
+
+    stopAllSlimes() {
+        for (const slime of this.slimes) {
+
+            if (slime && !slime.isDefeated) {
+                slime.stopMovement();
+            }
+
+        }
     }
 
     createSigns() {
@@ -431,7 +652,7 @@ export class ForestScene extends Phaser.Scene {
         ]);
     }
 
-   showMessage(text, duration = 3000, title = '¡ AVISO !') {
+    showMessage(text, duration = 3000, title = '¡ AVISO !') {
 
         // Cancelar el mensaje anterior.
         if (this.messageTimer) {
@@ -483,7 +704,6 @@ export class ForestScene extends Phaser.Scene {
         );
     }
 
- 
     damagePlayer(enemy = null) {
         if (
             this.isInvulnerable ||
@@ -501,6 +721,10 @@ export class ForestScene extends Phaser.Scene {
         // Derrota.
         if (lives <= 0) {
             this.isRestarting = true;
+
+            // Detener los slimes para impedir
+            // que abandonen sus zonas de patrullaje.
+            this.stopAllSlimes();
 
             // Si cayó al vacío, mostrarlo en una zona segura.
             if (this.player.y > 540) {
@@ -566,13 +790,13 @@ export class ForestScene extends Phaser.Scene {
         });
     }
 
-
-    
-
     completeForest() {
         if (this.levelComplete) return;
 
         this.levelComplete = true;
+
+        // Detener los enemigos durante la victoria.
+        this.stopAllSlimes();
 
         GameState.completeLevel();
 
@@ -600,8 +824,6 @@ export class ForestScene extends Phaser.Scene {
         });
     }
 
-
-
     update() {
 
         // Desplazamiento del fondo con efecto parallax.
@@ -616,8 +838,13 @@ export class ForestScene extends Phaser.Scene {
 
         this.player.update();
 
+        // Actualizar únicamente los slimes vivos.
         for (const slime of this.slimes) {
-            slime.update();
+
+            if (!slime.isDefeated && !slime.isStopped) {
+                slime.update();
+            }
+
         }
 
         // Puntos seguros para reaparecer después de una caída.
@@ -647,6 +874,7 @@ export class ForestScene extends Phaser.Scene {
         if (Phaser.Input.Keyboard.JustDown(
             this.interactKey
         )) {
+
             for (const sign of this.signs) {
                 if (Math.abs(this.player.x - sign.x) < 90) {
 
